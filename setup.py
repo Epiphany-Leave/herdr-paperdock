@@ -1,4 +1,4 @@
-"""Install a Workbench copy into a Herdr home. No network or global configuration changes."""
+"""Install a PaperDock copy into a Herdr home. No network or global configuration changes."""
 import argparse
 import hashlib
 import json
@@ -12,9 +12,9 @@ import tempfile
 import uuid
 import winreg
 
-NAME = 'herdr-workbench'
+NAME = 'herdr-paperdock'
 SOURCE = Path(__file__).resolve().parent / 'mods' / NAME
-OWNER = '.workbench-install.json'
+OWNER = '.paperdock-install.json'
 
 
 def program(name, candidates=()):
@@ -49,15 +49,20 @@ def detect(options):
               'Poppler': bool(poppler and all((poppler / (name + '.exe')).is_file() for name in ('pdfinfo', 'pdftoppm')))}
     for module in ('pymupdf', 'PIL.Image', 'win32com.client', 'pythoncom'):
         checks[module] = subprocess.run([sys.executable, '-I', '-B', '-c', f'import {module}'], capture_output=True).returncode == 0
+    optional = {name: checks.pop(name) for name in ('win32com.client', 'pythoncom')}
     for app in ('Word', 'PowerPoint'):
-        checks[app] = registered(app + '.Application')
+        optional[app] = registered(app + '.Application')
+    for name, available in optional.items():
+        print(f'{name}: {"OK" if available else "missing (optional for Office)"}')
+    automation = optional['win32com.client'] and optional['pythoncom']
     for title, ok in checks.items():
         print(f'{title}: {"OK" if ok else "MISSING"}')
     if not all(checks.values()):
         raise SystemExit('Missing requirements. See README.md; no changes made.')
     language = options.lang or ('zh' if (locale.getlocale()[0] or '').lower().startswith(('zh', 'chinese')) else 'en')
     return host, dict(python=Path(sys.executable).as_posix(), git=root.resolve().as_posix(),
-                      poppler=poppler.resolve().as_posix(), rg=rg.resolve().as_posix(), language=language)
+                      poppler=poppler.resolve().as_posix(), rg=rg.resolve().as_posix(), language=language,
+                      word=automation and optional['Word'], powerpoint=automation and optional['PowerPoint'])
 
 
 def fingerprint(directory):
@@ -74,7 +79,7 @@ def fingerprint(directory):
 
 def verify(directory):
     if directory.is_symlink() or directory.is_junction() or not (directory / OWNER).is_file():
-        raise SystemExit(f'Not a managed Workbench install: {directory}')
+        raise SystemExit(f'Not a managed PaperDock install: {directory}')
     record = json.loads((directory / OWNER).read_text('utf8'))
     if record.get('digest') != fingerprint(directory):
         raise SystemExit('Local edits detected. Back them up and move this copy aside first.')
@@ -132,7 +137,7 @@ def main():
     old = {} if create else verify(target)
     data = clone_layout(home, args.layout) if args.layout else None
     if data and layout.exists():
-        raise SystemExit('Workbench layout name already taken')
+        raise SystemExit('PaperDock layout name already taken')
     if args.action == 'uninstall' and old.get('layout') and layout.exists():
         if hashlib.sha256(layout.read_bytes()).hexdigest() != old['layout']:
             raise SystemExit('Layout edited; move it aside before uninstalling.')
@@ -162,7 +167,7 @@ def main():
             try:
                 target.rename(backup)
             except PermissionError as error:
-                raise SystemExit('Workbench is locked. Close its panes, switch layouts and retry.') from error
+                raise SystemExit('PaperDock is locked. Close its panes, switch layouts and retry.') from error
         placed = False
         try:
             if args.action != 'uninstall':

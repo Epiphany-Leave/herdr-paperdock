@@ -1,6 +1,6 @@
-# Herdr Workbench — third-party notices
+# PaperDock for Herdr — third-party notices
 
-Workbench modifications and original sources © 2026 Epiphany-Leave, AGPL-3.0-only.
+PaperDock modifications and original sources © 2026 Epiphany-Leave, AGPL-3.0-only.
 Original licenses below remain in force. This is an independent community Mod, not an official Herdr product.
 
 ## File tree, editor, syntax and preview components
@@ -59,4 +59,4 @@ SOFTWARE.
 
 ## Additional components
 
-Material icons and syntax definitions: see `mods/herdr-workbench/icons/LICENSE.txt` and `grammars/LICENSE.txt`. The optional Mermaid renderer is loaded separately; see `vendor/beautiful-mermaid.LICENSES.txt` and the [upstream build recipe](https://github.com/werlang/herdr-file-editor/tree/468fc1f3bb058a4751fd70f804e4b6416d0d589a/vendor/beautiful-mermaid). ELK is distributed under EPL-2.0, not relicensed. Python, PyMuPDF (AGPL/commercial), Pillow, pywin32, Git, ripgrep, Poppler and Microsoft Office are external prerequisites, not bundled. No Microsoft software or license is supplied.
+Material icons and syntax definitions: see `mods/herdr-paperdock/icons/LICENSE.txt` and `grammars/LICENSE.txt`. The optional Mermaid renderer is loaded separately; see `vendor/beautiful-mermaid.LICENSES.txt` and the [upstream build recipe](https://github.com/werlang/herdr-file-editor/tree/468fc1f3bb058a4751fd70f804e4b6416d0d589a/vendor/beautiful-mermaid). ELK is distributed under EPL-2.0, not relicensed. Python, PyMuPDF (AGPL/commercial), Pillow, pywin32, Git, ripgrep, Poppler and Microsoft Office are external prerequisites, not bundled. No Microsoft software or license is supplied.

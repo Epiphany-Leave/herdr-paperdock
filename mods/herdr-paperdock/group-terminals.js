@@ -2,7 +2,7 @@ import { appHome, layout, notify, openOverlay, panes, readTextFile, run, setShar
 import { chatTabBlock, chatTabRecord, isModRequest, removeChatTab, upsertChatTab } from "./group-logic.js";
 
 export const GROUP_ROOT = "right-tab-group";
-export const EDITOR_SLOT = "herdr-workbench-group";
+export const EDITOR_SLOT = "herdr-paperdock-group";
 export const TERMINAL_STACK = "right-group-terminals";
 export const TERMINAL_REQUESTS = "tabs.rightGroupRequests";
 const MEMBERS = "tabs.rightGroup";
@@ -22,9 +22,8 @@ export function groupNode(node, id) {
 
 /** Reuse the group's file picker in either creation menu. */
 export function openGroupFilePicker(at = "pointer") {
-  openOverlay({ mod: "herdr-workbench", kind: "popup", width: 420, height: 520, at, props: { fileGroupPicker: true } });
+  openOverlay({ mod: "herdr-paperdock", kind: "popup", width: 420, height: 520, at, props: { fileGroupPicker: true } });
 }
-
 /** Detect optional mods that support the right group's layout blocks. */
 async function manifest(mod) {
   try {

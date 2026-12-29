@@ -2,6 +2,12 @@ import { settings } from 'herdr';
 import { machine } from './machine.js';
 
 const zh = {
+  "Cite": "引用",
+  "Slide": "幻灯片",
+  "Page": "页码",
+  "Copy filename, page and selected text only": "仅复制文件名、页码及选中文字",
+  "PowerPoint preview needs desktop PowerPoint and pywin32. Run setup.py upgrade after installation.": "预览需要桌面版 PowerPoint 和 pywin32，安装后请执行 setup.py upgrade。",
+  "Word preview needs desktop Word and pywin32. Run setup.py upgrade after installation.": "预览需要桌面版 Word 和 pywin32，安装后请执行 setup.py upgrade。",
   "Save your edits first": "请先保存修改",
   "This pane contains unsaved changes and will stay open.": "阅读区有未保存的文件，已保留分屏。",
   "Save before opening in a separate tab.": "保存后可独立打开文件。",
@@ -120,5 +126,5 @@ const zh = {
   "Files to include": "包含文件",
   "Files to exclude": "排除文件"
 };
-const chinese = /^zh/i.test(settings()?.workbench?.language || machine.language || 'en');
+const chinese = /^zh/i.test(settings()?.paperdock?.language || machine.language || 'en');
 export const tr = text => chinese ? zh[text] ?? text : text;

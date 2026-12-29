@@ -12,7 +12,7 @@ import zipfile
 from contextlib import contextmanager
 from pathlib import Path
 
-DATA = Path(__file__).resolve().parents[2] / 'data' / 'herdr-workbench'
+DATA = Path(__file__).resolve().parents[2] / 'data' / 'herdr-paperdock'
 STORE = DATA / 'archives'
 CAPACITY = 512 * 1024**2
 MAX_AGE = 14 * 86400

@@ -57,7 +57,7 @@ export function renderSidebarSectionHeader({ id, label, open, onToggle, t, trail
     .hover((s) => s.bg(t.hover))
     .on_click((_event, cx) => onToggle(cx))
     .child(
-      svg(`mods/herdr-workbench/chevron-${open ? "down" : "right"}.svg`)
+      svg(`mods/herdr-paperdock/chevron-${open ? "down" : "right"}.svg`)
         .size(10)
         .flex_none()
         .text_color(t.dim)
@@ -143,7 +143,7 @@ function findToggle({ id, label, tooltip, active, t, onClick }) {
  * The docked in-editor find bar: query, match toggles, counter, step buttons
  * and close, plus the optional second replace row.
  *
- * @param {Record<string, any>} view The owning WorkbenchEditor view.
+ * @param {Record<string, any>} view The owning PaperDockEditor view.
  * @param {Record<string, string>} t
  * @returns {import("gpui-kit").Element}
  */
@@ -183,7 +183,7 @@ export function renderFindBar(view, t) {
     .border_1()
     .border_color(t.border)
     .shadow_lg()
-    .key_context("WorkbenchEditorFind")
+    .key_context("PaperDockEditorFind")
     .on_key_down((event, cx) => view.handleFindWidgetKeyDown(event, cx))
     .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
     .child(
@@ -193,7 +193,7 @@ export function renderFindBar(view, t) {
         .child(
           findIconButton({
             id: "file-find-replace-toggle",
-            icon: `mods/herdr-workbench/chevron-${replaceOpen ? "down" : "right"}.svg`,
+            icon: `mods/herdr-paperdock/chevron-${replaceOpen ? "down" : "right"}.svg`,
             tooltip: replaceOpen ? "Hide Replace (Cmd+Alt+F)" : "Show Replace (Cmd+Alt+F)",
             t,
             onClick: (cx) => view.toggleFindReplace(cx),
@@ -261,7 +261,7 @@ export function renderFindBar(view, t) {
         .child(
           findIconButton({
             id: "file-find-prev",
-            icon: "mods/herdr-workbench/arrow-up.svg",
+            icon: "mods/herdr-paperdock/arrow-up.svg",
             tooltip: "Previous match (Shift+Enter / Shift+F3)",
             t,
             disabled: !hasMatches,
@@ -271,7 +271,7 @@ export function renderFindBar(view, t) {
         .child(
           findIconButton({
             id: "file-find-next",
-            icon: "mods/herdr-workbench/arrow-down.svg",
+            icon: "mods/herdr-paperdock/arrow-down.svg",
             tooltip: "Next match (Enter / F3)",
             t,
             disabled: !hasMatches,
@@ -281,7 +281,7 @@ export function renderFindBar(view, t) {
         .child(
           findIconButton({
             id: "file-find-close",
-            icon: "mods/herdr-workbench/close.svg",
+            icon: "mods/herdr-paperdock/close.svg",
             tooltip: "Close find (Esc)",
             t,
             onClick: (cx) => view.closeFind(cx),
@@ -321,7 +321,7 @@ export function renderFindBar(view, t) {
           .child(
             findIconButton({
               id: "file-find-replace",
-              icon: "mods/herdr-workbench/replace.svg",
+              icon: "mods/herdr-paperdock/replace.svg",
               tooltip: replaceDisabled
                 ? editBlockedReason || "No current match to replace"
                 : "Replace (Enter)",
@@ -333,7 +333,7 @@ export function renderFindBar(view, t) {
           .child(
             findIconButton({
               id: "file-find-replace-all",
-              icon: "mods/herdr-workbench/replace-all.svg",
+              icon: "mods/herdr-paperdock/replace-all.svg",
               tooltip: replaceAllDisabled
                 ? editBlockedReason || "No matches to replace"
                 : "Replace All (Cmd+Enter)",
@@ -417,7 +417,7 @@ function renderSearchRow(view, row, t, light, collapsedFiles) {
       .on_hover((isHovered, cx) => view.setSearchHoveredRow(row.key, isHovered, cx))
       .on_click((_event, cx) => view.onSearchRowClick(row.key, cx))
       .child(
-        svg(`mods/herdr-workbench/chevron-${collapsed ? "right" : "down"}.svg`)
+        svg(`mods/herdr-paperdock/chevron-${collapsed ? "right" : "down"}.svg`)
           .size(9)
           .flex_none()
           .text_color(t.dim)
@@ -462,7 +462,7 @@ function renderSearchRow(view, row, t, light, collapsedFiles) {
             .child(
               searchActionButton({
                 id: `${row.key}:replace-all`,
-                icon: "mods/herdr-workbench/replace-all.svg",
+                icon: "mods/herdr-paperdock/replace-all.svg",
                 tooltip: `Replace all in ${group.name}`,
                 t,
                 onClick: (cx) => {
@@ -474,7 +474,7 @@ function renderSearchRow(view, row, t, light, collapsedFiles) {
             .child(
               searchActionButton({
                 id: `${row.key}:dismiss`,
-                icon: "mods/herdr-workbench/close.svg",
+                icon: "mods/herdr-paperdock/close.svg",
                 tooltip: "Dismiss this file from results",
                 t,
                 onClick: (cx) => {
@@ -566,7 +566,7 @@ function renderSearchRow(view, row, t, light, collapsedFiles) {
           .child(
             searchActionButton({
               id: `${row.key}:replace`,
-              icon: "mods/herdr-workbench/replace.svg",
+              icon: "mods/herdr-paperdock/replace.svg",
               tooltip: "Replace this match",
               t,
               onClick: (cx) => {
@@ -578,7 +578,7 @@ function renderSearchRow(view, row, t, light, collapsedFiles) {
           .child(
             searchActionButton({
               id: `${row.key}:dismiss`,
-              icon: "mods/herdr-workbench/close.svg",
+              icon: "mods/herdr-paperdock/close.svg",
               tooltip: "Dismiss this match",
               t,
               onClick: (cx) => {
@@ -632,7 +632,7 @@ export function renderSearchSection(view, t) {
         .child(
           findIconButton({
             id: "files-search-replace-toggle",
-            icon: `mods/herdr-workbench/chevron-${replaceOpen ? "down" : "right"}.svg`,
+            icon: `mods/herdr-paperdock/chevron-${replaceOpen ? "down" : "right"}.svg`,
             tooltip: replaceOpen ? "Hide Replace" : "Show Replace",
             t,
             onClick: (cx) => view.toggleSearchReplace(cx),
@@ -726,7 +726,7 @@ export function renderSearchSection(view, t) {
           .child(
             findIconButton({
               id: "files-search-replace-all",
-              icon: "mods/herdr-workbench/replace-all.svg",
+              icon: "mods/herdr-paperdock/replace-all.svg",
               tooltip: canReplaceAll
                 ? "Replace all (Cmd+Shift+1)"
                 : "No results to replace",

@@ -18,7 +18,7 @@ function grammarFor(language) {
   if (!grammars.has(language)) {
     grammars.set(
       language,
-      readTextFile(`${appHome()}/mods/herdr-workbench/grammars/${language}.json`)
+      readTextFile(`${appHome()}/mods/herdr-paperdock/grammars/${language}.json`)
         .then((text) => (text ? loadGrammar(JSON.parse(text)) : null))
         .catch(() => null)
     );

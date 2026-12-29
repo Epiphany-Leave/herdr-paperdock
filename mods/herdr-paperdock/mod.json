@@ -1,7 +1,7 @@
 {
-  "name": "herdr-workbench",
-  "version": "0.1.0-beta",
-  "title": "Herdr Workbench",
+  "name": "herdr-paperdock",
+  "version": "0.1.1-beta",
+  "title": "PaperDock for Herdr",
   "description": "Files, drafts and native document previews beside your terminal. Windows.",
   "place": "none",
   "rightGroupChats": true,
@@ -13,26 +13,26 @@
   ],
   "palette": [
     {
-      "title": "Workbench: Files",
+      "title": "PaperDock: Files",
       "command": "pane.split",
       "args": {
         "direction": "right",
-        "mod": "herdr-workbench"
+        "mod": "herdr-paperdock"
       },
-      "group": "Workbench",
+      "group": "PaperDock",
       "words": "files editor 文件 工作台"
     },
     {
-      "title": "Workbench: Open document",
+      "title": "PaperDock: Open document",
       "command": "tab.new",
       "args": {
-        "name": "Workbench",
-        "mod": "herdr-workbench",
+        "name": "PaperDock",
+        "mod": "herdr-paperdock",
         "props": {
           "reader": true
         }
       },
-      "group": "Workbench",
+      "group": "PaperDock",
       "words": "pdf word ppt 文档"
     }
   ]

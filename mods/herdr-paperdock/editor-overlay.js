@@ -30,7 +30,7 @@ const scrolls = new WeakMap();
 const zoomOf = () => Number(settings()?.zoom) || 1;
 
 export class EditorOverlay {
-  /** @param {Record<string, any>} view The owning WorkbenchEditor view. */
+  /** @param {Record<string, any>} view The owning PaperDockEditor view. */
   constructor(view) {
     this.view = view;
     this.code = null;
@@ -386,7 +386,7 @@ export class EditorOverlay {
         .overflow_hidden()
         .child(
           div()
-            .id(`herdr-workbench-probe-${id}`)
+            .id(`herdr-paperdock-probe-${id}`)
             .absolute()
             .whitespace_nowrap()
             .font_family(font)
@@ -414,7 +414,7 @@ export class EditorOverlay {
       )
       .child(
         div()
-          .id("herdr-workbench-overlay")
+          .id("herdr-paperdock-overlay")
           .absolute()
           .inset_0()
           .on_size_change((size, cx) => this.setSize(size, cx))

@@ -6,10 +6,10 @@ import { remember } from './office-view.js';
 import { h_flex, v_flex } from 'gpui-base';
 import { splitPathInfo, resolveAbsolutePath } from './file-logic.js';
 
-const KEY = 'herdr-workbench.docks';
+const KEY = 'herdr-paperdock.docks';
 const activeTab = () => spaces().find(s => s.active)?.tabs.find(t => t.active);
 export const isDocument = file => /\.(pdf|docx?|pptx?)$/i.test(file);
-const liveDock = (pane, tab) => panes().some(p => p.tab === tab && p.pane === pane && p.mod === 'herdr-workbench');
+const liveDock = (pane, tab) => panes().some(p => p.tab === tab && p.pane === pane && p.mod === 'herdr-paperdock');
 
 // A tab may have a right and a bottom group. Only a terminal can be the split anchor.
 export function routeDock(request, direction = 'right') {
@@ -32,7 +32,7 @@ export function routeDock(request, direction = 'right') {
   const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   docks[key] = { token, created: Date.now(), queue: [] };
   setShared(KEY, docks);
-  run('pane.split', { pane: anchor.pane, direction, mod: 'herdr-workbench', props: {
+  run('pane.split', { pane: anchor.pane, direction, mod: 'herdr-paperdock', props: {
     dock: { tab, key, token, before: members.map(p => p.pane), initial: request }
   }});
   return true;
@@ -68,7 +68,7 @@ export class Dock {
   consume(cx) {
     const { tab, key, token, before, initial } = this.spec;
     if (!liveDock(this.pane, tab)) {
-      this.pane = panes().find(p => p.tab === tab && p.mod === 'herdr-workbench' && !before.includes(p.pane))?.pane;
+      this.pane = panes().find(p => p.tab === tab && p.mod === 'herdr-paperdock' && !before.includes(p.pane))?.pane;
       if (!this.pane) return;
     }
     const docks = { ...shared(KEY) };
@@ -110,7 +110,7 @@ export class Dock {
       if (tab.reader) remember(tab.reader);
       if (!independent(resolveAbsolutePath(tab.folder, file).replaceAll('\\', '/'))) return;
     } else {
-      run('tab.new', { name: splitPathInfo(file).base, mod: 'herdr-workbench', props:
+      run('tab.new', { name: splitPathInfo(file).base, mod: 'herdr-paperdock', props:
         { folder: tab.folder, file, on: tab.on, viewMode: editor?.viewMode, zoom: editor?.imageZoom, scrollY: editor?.mdScrollY } });
     }
     this.owner.closeTab(this.group, tab);

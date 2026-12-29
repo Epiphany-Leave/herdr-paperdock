@@ -1,4 +1,4 @@
-"""Workbench native document worker. One invocation serves one reader generation."""
+"""PaperDock native document worker. One invocation serves one reader generation."""
 import hashlib
 import json
 import os
@@ -31,7 +31,7 @@ class Source:
                 raise PermissionError('Review this download in Office Protected View before previewing it')
         self.version = self.stat()
         with self.path.open('rb') as stream:
-            self.key = 'wb1:' + self.path.suffix.lower() + ':' + hashlib.file_digest(stream, 'sha256').hexdigest()
+            self.key = 'paperdock1:' + self.path.suffix.lower() + ':' + hashlib.file_digest(stream, 'sha256').hexdigest()
         self.check()
 
     def stat(self):
@@ -43,7 +43,7 @@ class Source:
             raise RuntimeError('Source changed during conversion. Reload the document.')
 
     def private_copy(self, resources):
-        directory = resources.enter_context(tempfile.TemporaryDirectory(prefix='wb-office-', ignore_cleanup_errors=True))
+        directory = resources.enter_context(tempfile.TemporaryDirectory(prefix='paperdock-office-', ignore_cleanup_errors=True))
         copy = Path(directory) / ('input' + self.path.suffix)
         self.check()
         shutil.copyfile(self.path, copy)

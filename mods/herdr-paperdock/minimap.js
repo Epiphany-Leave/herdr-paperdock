@@ -22,7 +22,7 @@ import {
   missingMinimapChunk,
 } from "./minimap-logic.js";
 
-const SHARED_KEY = "herdr-workbench.minimap";
+const SHARED_KEY = "herdr-paperdock.minimap";
 const POLL_MS = 100;
 /** Script time one background slice may take, and the pause between slices. */
 const SLICE_MS = 5;
@@ -34,7 +34,7 @@ const PAINT_KEYS = Object.fromEntries(Object.keys(buildSyntaxTheme()).map((key) 
 const paintKey = (token) => syntaxColor(PAINT_KEYS, token);
 
 export class Minimap {
-  /** @param {Record<string, any>} view The owning WorkbenchEditor view. */
+  /** @param {Record<string, any>} view The owning PaperDockEditor view. */
   constructor(view) {
     this.view = view;
     this.size = null;

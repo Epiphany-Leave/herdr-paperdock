@@ -5,9 +5,9 @@ import { div } from 'gpui-kit';
 import { h_flex } from 'gpui-base';
 import { resolveAbsolutePath } from './file-logic.js';
 
-const RECOVERY = 'herdr-workbench.recovery';
-const DIRTY = 'herdr-workbench.liveChanges';
-const dir = `${appHome()}/data/herdr-workbench`;
+const RECOVERY = 'herdr-paperdock.recovery';
+const DIRTY = 'herdr-paperdock.liveChanges';
+const dir = `${appHome()}/data/herdr-paperdock`;
 const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const key = (on, root, file) => {
   const path = resolveAbsolutePath(root, file).replaceAll('\\', '/');
@@ -20,7 +20,7 @@ export function publishDirty(ed) {
   ed.registration ??= uid();
   const entries = { ...shared(DIRTY) };
   if (next) entries[ed.registration] = { file: next, tab: ed.dockKey?.split(':')[0] ?? ed.tabId,
-    pane: ed.dockKey ? shared('herdr-workbench.docks')?.[ed.dockKey]?.pane : null };
+    pane: ed.dockKey ? shared('herdr-paperdock.docks')?.[ed.dockKey]?.pane : null };
   else delete entries[ed.registration];
   ed.published = next;
   setShared(DIRTY, entries);

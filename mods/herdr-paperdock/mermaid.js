@@ -5,7 +5,7 @@ import { appHome, checking, exec, readTextFile, window, writeTextFile } from "he
 import { Buffer } from "buffer";
 import { flattenMermaidSvg, mermaidKey, mermaidSourceFits, readMermaidSvgSize } from "./mermaid-svg.js";
 
-const CACHE_DIR = "cache/herdr-workbench/mermaid";
+const CACHE_DIR = "cache/herdr-paperdock/mermaid";
 const MAX_RECENT_DRAWINGS = 200;
 const MAX_SVG_BYTES = 1024 * 1024;
 const PENDING = { status: "pending" };

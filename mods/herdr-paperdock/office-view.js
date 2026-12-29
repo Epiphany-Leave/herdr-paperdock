@@ -5,10 +5,9 @@ import { readFile, writeFile } from 'fs/promises';
 import { div, image } from 'gpui-kit';
 import { v_flex, ScrollHandle } from 'gpui-base';
 
-const positions = 'herdr-workbench.documents.positions';
-const helper = `${appHome()}/mods/herdr-workbench/office.py`;
+const positions = 'herdr-paperdock.documents.positions';
+const helper = `${appHome()}/mods/herdr-paperdock/office.py`;
 const normalized = file => file.replaceAll('\\', '/').toLowerCase();
-
 export function touched(view, cx) {
   if (!view.totalPages || view.loading || view.closed) return;
   view.touchedAt = Date.now();

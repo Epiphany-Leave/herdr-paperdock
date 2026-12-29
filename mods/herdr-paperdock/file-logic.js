@@ -1,5 +1,5 @@
 /**
- * Pure, deterministic logic helpers for herdr-workbench.
+ * Pure, deterministic logic helpers for herdr-paperdock.
  * No imports from "herdr", "gpui-kit", or "gpui-base" so this module
  * can be tested directly in Node.js test runners.
  */
@@ -1207,7 +1207,7 @@ export function resolveFilesMenuPosition({
  * @param {Array<{ id: string, name: string, settled?: boolean }>} activeTabs
  * @param {Record<string, { tabId?: string, tabName?: string, root?: string | null, file?: string }>} [openTabsMap={}]
  * @param {Array<{ id: string, name: string, settled?: boolean }>} [allTabs=activeTabs] - Tabs from every space, used only to preserve entries that are still alive elsewhere.
- * @param {Set<string> | string[] | null} [editorTabIds=null] - Live tabs hosting the herdr-workbench mod, used to avoid reusing a renamed terminal.
+ * @param {Set<string> | string[] | null} [editorTabIds=null] - Live tabs hosting the herdr-paperdock mod, used to avoid reusing a renamed terminal.
  * @returns {{
  *   existingTabId: string | null,
  *   tabName: string,
@@ -1757,7 +1757,7 @@ const FILE_ICON_LIGHT = new Set(["bun", "pnpm", "toml"]);
 export const FILE_ICON_DEFAULT = "document";
 
 /** Icon for folders, relative to the Herdr app folder. */
-export const FOLDER_ICON_PATH = "mods/herdr-workbench/icons/folder-base.svg";
+export const FOLDER_ICON_PATH = "mods/herdr-paperdock/icons/folder-base.svg";
 
 /**
  * True when a color (hex like "#1e1e2e" or "#fff") is light, by perceived luminance.
@@ -1796,7 +1796,7 @@ export function fileIconPath(fileName, light = false) {
     if (FILE_ICON_BY_EXT[ext]) icon = FILE_ICON_BY_EXT[ext];
   }
   const variant = light && FILE_ICON_LIGHT.has(icon) ? `${icon}_light` : icon;
-  return `mods/herdr-workbench/icons/${variant}.svg`;
+  return `mods/herdr-paperdock/icons/${variant}.svg`;
 }
 
 /** Raster image extensions, previewed as pictures. (SVG is vector/text and supports both preview and code). */
@@ -2194,7 +2194,7 @@ export function normalizeFileToRoot(file, fileRoot, currentRoot) {
  * - "Diff · AGENTS.md (9f3c2a1)"
  * - "Diff - AGENTS.md"
  * - "Diff: AGENTS.md"
- * - "main.js (mods/herdr-workbench)"
+ * - "main.js (mods/herdr-paperdock)"
  * - "AGENTS.md"
  *
  * @param {string} [tabName]
@@ -2208,13 +2208,13 @@ export function parseTabFileName(tabName) {
   raw = raw.replace(/^Diff\s*[\u00B7\-\:]\s*/i, "").trim();
   if (!raw) return null;
 
-  // Check for trailing parentheses like "(working tree)", "(9f3c2a1)", "(mods/herdr-workbench)", or "(2)"
+  // Check for trailing parentheses like "(working tree)", "(9f3c2a1)", "(mods/herdr-paperdock)", or "(2)"
   const parenMatch = /\s*\(([^)]+)\)$/.exec(raw);
   if (parenMatch) {
     const inner = parenMatch[1].trim();
     const beforeParen = raw.slice(0, parenMatch.index).trim();
 
-    // If inner contains slashes, it's a directory disambiguator (e.g. "main.js (mods/herdr-workbench)")
+    // If inner contains slashes, it's a directory disambiguator (e.g. "main.js (mods/herdr-paperdock)")
     if (inner.includes("/")) {
       const normInner = inner.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
       return beforeParen ? `${normInner}/${beforeParen}` : normInner;
@@ -2287,7 +2287,7 @@ export function matchCandidateFile(candidate, currentRoot, entries, marks, openT
   const clean = candidate.trim().replace(/\\/g, "/");
   if (!clean) return null;
 
-  // 1. Explicit path with slashes (e.g. "mods/herdr-workbench/main.js")
+  // 1. Explicit path with slashes (e.g. "mods/herdr-paperdock/main.js")
   if (clean.includes("/")) {
     return normalizeFileToRoot(clean, currentRoot, currentRoot);
   }
@@ -2794,7 +2794,7 @@ export function planFilePlacement({
 
   // 1. If the file is already open in a pane of the active tab, focus that pane
   const alreadyInActiveTab = (currentTabPanes || []).find((p) => {
-    if (p.mod !== "herdr-workbench") return false;
+    if (p.mod !== "herdr-paperdock") return false;
     const pFile = p.props?.file;
     if (!pFile) return false;
     const pKey = toFileKey(p.props?.folder || root, pFile);

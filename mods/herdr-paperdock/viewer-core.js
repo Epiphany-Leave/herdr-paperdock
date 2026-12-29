@@ -1,4 +1,5 @@
 import { tr } from './i18n.js';
+import { machine } from './machine.js';
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar, Input, InputState } from "gpui-base";
 import { unlink, writeFile } from "fs/promises";
@@ -29,7 +30,7 @@ const VIEWPORT_PAD = 16;
 const PAGE_GAP = 12;
 function pageTool(args, timeout) {
   return exec(python,
-    ["-B", "-I", "-X", "utf8", `${appHome()}/mods/herdr-workbench/pages.py`, ...args], { timeout });
+    ["-B", "-I", "-X", "utf8", `${appHome()}/mods/herdr-paperdock/pages.py`, ...args], { timeout });
 }
 
 function expandPath(path) {
@@ -118,14 +119,14 @@ export default class PdfViewer extends View {
     this.totalPages = 0;
     this.aspect = 792 / 612;
     this.zoom = Math.max(0.4, Math.min(3.0, Number(props()?.zoom) || 1));
-    this.fitMode = loadEnumPref("herdr-workbench.reader.fitMode", "fitMode", ["width", "height"], "width");
-    this.viewMode = loadEnumPref("herdr-workbench.reader.viewMode", "viewMode", ["continuous", "single"], "continuous");
-    this.matchTheme = loadBoolPref("herdr-workbench.reader.matchTheme", "matchTheme", false);
-    this.showOutline = loadBoolPref("herdr-workbench.reader.showOutline", "showOutline", false);
+    this.fitMode = loadEnumPref("herdr-paperdock.reader.fitMode", "fitMode", ["width", "height"], "width");
+    this.viewMode = loadEnumPref("herdr-paperdock.reader.viewMode", "viewMode", ["continuous", "single"], "continuous");
+    this.matchTheme = loadBoolPref("herdr-paperdock.reader.matchTheme", "matchTheme", false);
+    this.showOutline = loadBoolPref("herdr-paperdock.reader.showOutline", "showOutline", false);
     this.version = 0;
     this.outline = [];
     this.outlineLoading = false;
-    this.columns = loadBoolPref("herdr-workbench.reader.spread", "spread", false) ? 2 : 1;
+    this.columns = loadBoolPref("herdr-paperdock.reader.spread", "spread", false) ? 2 : 1;
     this.pages = new Map();
     this.matches = [];
     this.searchIndex = -1;
@@ -142,7 +143,7 @@ export default class PdfViewer extends View {
     this.closed = false;
 
     const runId = `pdf-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    this.cacheRel = `data/herdr-workbench/sessions/${runId}`;
+    this.cacheRel = `data/herdr-paperdock/sessions/${runId}`;
     this.cacheAbs = `${appHome()}/${this.cacheRel}`.replaceAll("\\", "/");
 
     if (checking()) return;
@@ -378,6 +379,8 @@ export default class PdfViewer extends View {
         await exec(`${gitTools}/mkdir.exe`, ["-p", this.cacheAbs]);
         if (this.closed || this.version !== ver) return;
         this.officeKey = null;
+        if (this.slides && machine.powerpoint === false) throw new Error(tr("PowerPoint preview needs desktop PowerPoint and pywin32. Run setup.py upgrade after installation."));
+        if (/\.docx?$/i.test(file) && machine.word === false) throw new Error(tr("Word preview needs desktop Word and pywin32. Run setup.py upgrade after installation."));
         if (this.slides) {
           await loadSlides(this, file, ver, cx);
           return;
@@ -562,7 +565,7 @@ export default class PdfViewer extends View {
     this.showOutline = !this.showOutline;
     touched(this, cx);
     if (this.slides) selectSlide(this, cx);
-    else savePref("herdr-workbench.reader.showOutline", this.showOutline);
+    else savePref("herdr-paperdock.reader.showOutline", this.showOutline);
     this.ignoreSyncUntil = Date.now() + 250;
     cx.notify();
     if (this.viewMode === "continuous" && this.totalPages > 0) {
@@ -578,7 +581,7 @@ export default class PdfViewer extends View {
   toggleMatchTheme(cx) {
     if (this.slides) return;
     this.matchTheme = !this.matchTheme;
-    savePref("herdr-workbench.reader.matchTheme", this.matchTheme);
+    savePref("herdr-paperdock.reader.matchTheme", this.matchTheme);
     this.ensureVisibleWindow(cx);
     cx.notify();
   }
@@ -587,7 +590,7 @@ export default class PdfViewer extends View {
     if (this.slides) return;
     this.viewMode = this.viewMode === "continuous" ? "single" : "continuous";
     touched(this, cx);
-    savePref("herdr-workbench.reader.viewMode", this.viewMode);
+    savePref("herdr-paperdock.reader.viewMode", this.viewMode);
     this.ignoreSyncUntil = Date.now() + 250;
     this.visStart = this.page;
     this.visEnd = Math.min(this.totalPages || this.page, this.page + (this.viewMode === "continuous" ? 1 : 0));
@@ -609,7 +612,7 @@ export default class PdfViewer extends View {
     touched(this, cx);
     this.zoom = 1;
     this.ignoreSyncUntil = Date.now() + 250;
-    if (!this.slides) savePref("herdr-workbench.reader.fitMode", mode);
+    if (!this.slides) savePref("herdr-paperdock.reader.fitMode", mode);
     this.ensureVisibleWindow(cx);
     cx.notify();
     if (this.viewMode === "continuous" && this.totalPages > 0) {
@@ -780,7 +783,7 @@ export default class PdfViewer extends View {
       .on_click((_e, cx) => {
         if (!disabled) action(cx);
       })
-      .child(svg(`mods/herdr-workbench/icons/${iconName}.svg`).size(14));
+      .child(svg(`mods/herdr-paperdock/icons/${iconName}.svg`).size(14));
   }
 
   textBtn(t, id, label, tip, action, disabled = false) {
@@ -1099,7 +1102,7 @@ export default class PdfViewer extends View {
     const isContinuous = this.viewMode === "continuous";
 
     return v_flex()
-      .id("herdr-workbench-root")
+      .id("herdr-paperdock-root")
       .size_full()
       .min_h(0)
       .overflow_hidden()
@@ -1173,11 +1176,21 @@ export default class PdfViewer extends View {
               )
               .child(this.textBtn(t, "spread", this.columns === 2 ? tr("Single") : tr("Spread"), tr("Toggle single and two-column reading"), cx => {
                 this.columns = this.columns === 2 ? 1 : 2;
-                savePref("herdr-workbench.reader.spread", this.columns === 2);
+                savePref("herdr-paperdock.reader.spread", this.columns === 2);
                 touched(this, cx);
                 this.setFitMode("width", cx);
               })))
               .child(this.textBtn(t, "find", tr("Find"), "Ctrl+F", cx => this.openSearch(cx)))
+              .when(this.totalPages > 0 && !this.error && !this.loading, row => row.child(
+                this.textBtn(t, "copy-reference", tr("Cite"), tr("Copy filename, page and selected text only"), cx => {
+                  const selected = this.selection?.text ? this.selection : null;
+                  const label = this.slides ? tr("Slide") : tr("Page");
+                  const ref = `${basename(this.file)} · ${label} ${selected?.page ?? this.page}`;
+                  cx.write_to_clipboard(selected ? `${ref}\n${selected.text}` : ref);
+                  this.message = tr("Copied");
+                  cx.notify();
+                })
+              ))
               .when(this.searchOpen, el => el.child(Input.new(this.query).w(128).h(24).text_size(12).bg(t.raised)))
               .when(Boolean(this.message), el => el.child(div().text_size(11).text_color(t.muted).child(this.message)))
               .when(!this.slides, row => row
@@ -1197,7 +1210,7 @@ export default class PdfViewer extends View {
               )
           )
           .when(!hasDoc, (el) =>
-            el.child(div().flex_1().text_right().text_size(11.5).text_color(t.dim).child("Herdr Workbench"))
+            el.child(div().flex_1().text_right().text_size(11.5).text_color(t.dim).child("PaperDock for Herdr"))
           )
       )
       .child(

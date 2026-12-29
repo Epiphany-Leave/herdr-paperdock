@@ -1,5 +1,5 @@
 /**
- * Spreadsheet preview parsing for herdr-workbench.
+ * Spreadsheet preview parsing for herdr-paperdock.
  *
  * - CSV and TSV are parsed into rows, detecting the delimiter and honoring
  *   quoted fields, escaped quotes, CRLF and newlines inside quotes.

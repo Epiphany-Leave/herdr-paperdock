@@ -43,7 +43,7 @@ export function fileDropCommand(operation, source, folder, platform) {
       "$staging = $null",
       "try {",
       ...(operation === "copy" ? [
-        "$staging = [IO.Directory]::CreateDirectory([IO.Path]::Combine($folder.FullName, '.herdr-workbench-drop.' + [Guid]::NewGuid()))",
+        "$staging = [IO.Directory]::CreateDirectory([IO.Path]::Combine($folder.FullName, '.herdr-paperdock-drop.' + [Guid]::NewGuid()))",
         "$copy = [IO.Path]::Combine($staging.FullName, $source.Name)",
         "Copy-Item -LiteralPath $source.FullName -Destination $copy -Recurse -Force",
         "$source = Get-Item -LiteralPath $copy -Force",
@@ -72,7 +72,7 @@ if [ -e "$target" ] || [ -L "$target" ]; then
   fail 'An item with that name already exists'
 fi
 ${operation === "copy" ? `
-staging=$(mktemp -d "$folder/.herdr-workbench-drop.XXXXXXXX")
+staging=$(mktemp -d "$folder/.herdr-paperdock-drop.XXXXXXXX")
 trap 'rm -rf -- "$staging"' EXIT
 trap 'exit 1' HUP INT TERM
 cp -pPR -- "$source" "$staging/$name"

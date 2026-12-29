@@ -4,7 +4,7 @@ import Editor from './editor.js';
 import Viewer from './viewer-core.js';
 
 // The application root owns close(), including the asynchronous draft flush.
-export default class Workbench extends View {
+export default class PaperDock extends View {
   init(initial, cx) {
     const p = props() ?? {};
     const reader = p.reader || (!p.on && !p.folder && /\.(pdf|docx?|pptx?)$/i.test(p.file ?? ''));

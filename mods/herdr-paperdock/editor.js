@@ -3,7 +3,7 @@ import { tr } from './i18n.js';
  * Herdr File Explorer & Editor Mod (Dual-Mode: Files Pane Tree & Dedicated File Viewer Tab).
  *
  * Mode 1 (Files Pane): When props().file is not set, renders the directory browser tree.
- * Clicking a file opens it in its own Herdr tab via run("tab.new", { mod: "herdr-workbench", ... }).
+ * Clicking a file opens it in its own Herdr tab via run("tab.new", { mod: "herdr-paperdock", ... }).
  *
  * Mode 2 (File Editor Tab): When props().file is set, renders a full-pane editor tab with:
  * - Syntax highlighting (Editor / EditorState) for code and configuration files.
@@ -15,7 +15,7 @@ import { tr } from './i18n.js';
  */
 
 import { View, div, svg, image } from "gpui-kit";
-import { WorkbenchEditorGroup, openInFileGroup } from "./file-group.js";
+import { PaperDockEditorGroup, openInFileGroup } from "./file-group.js";
 import { routeDock } from "./dock.js";
 import { independent } from './reader-tabs.js';
 import { python, shell, ripgrep, gitTools } from './reader-tools.js';
@@ -204,7 +204,7 @@ const MARKDOWN_RENDER_CHARS = 20_000;
 /** Files whose colors the user chose by hand: true for on, false for off. */
 const colorChoices = new Map();
 const dirtyFileKeys = new Set();
-const liveWorkbenchEditors = new Set();
+const livePaperDockEditors = new Set();
 const movingTreeEntries = new Set();
 
 /** Max number of file editor instances to retain in the LRU cache. */
@@ -214,9 +214,9 @@ const MAX_CACHED_FILE_STATES = 15;
  * Where the find and replace chords apply. The native text input binds some of
  * them itself at its own depth, so each alternative reaches `Input` to outrank
  * it; the bare parent covers previews. Contexts must be spelled out because a
- * view that nests one between `WorkbenchEditor` and `Input` may not match the first.
+ * view that nests one between `PaperDockEditor` and `Input` may not match the first.
  */
-const FIND_KEY_CONTEXT = "WorkbenchEditorCode > Input || WorkbenchEditorFind > Input || WorkbenchEditor > Input || WorkbenchEditor";
+const FIND_KEY_CONTEXT = "PaperDockEditorCode > Input || PaperDockEditorFind > Input || PaperDockEditor > Input || PaperDockEditor";
 
 /**
  * Installs the mod's app-wide key bindings exactly once per process. They are
@@ -226,36 +226,36 @@ const FIND_KEY_CONTEXT = "WorkbenchEditorCode > Input || WorkbenchEditorFind > I
  *
  * @param {import("gpui-kit").ViewContext} cx
  */
-function ensureWorkbenchEditorKeyBindings(cx) {
-  if (globalThis.__workbenchEditorKeyBindingsV3Installed === true) return;
+function ensurePaperDockEditorKeyBindings(cx) {
+  if (globalThis.__paperdockEditorKeyBindingsV3Installed === true) return;
   try {
     // Match the native Input context for shortcuts that override its keys.
     // Go to Line also matches the parent context when a preview has focus.
     cx.bind_keys([
-      { keystroke: "cmd-f", action: "herdr-workbench.find", context: FIND_KEY_CONTEXT },
-      { keystroke: "ctrl-f", action: "herdr-workbench.find", context: FIND_KEY_CONTEXT },
-      { keystroke: "cmd-g", action: "herdr-workbench.find-next", context: "WorkbenchEditor" },
-      { keystroke: "ctrl-g", action: "herdr-workbench.goto-line", context: "WorkbenchEditor > Input || WorkbenchEditor" },
-      { keystroke: "cmd-shift-g", action: "herdr-workbench.find-prev", context: "WorkbenchEditor" },
-      { keystroke: "ctrl-shift-g", action: "herdr-workbench.find-prev", context: "WorkbenchEditor" },
-      { keystroke: "f3", action: "herdr-workbench.find-next", context: "WorkbenchEditor" },
-      { keystroke: "shift-f3", action: "herdr-workbench.find-prev", context: "WorkbenchEditor" },
-      { keystroke: "cmd-alt-f", action: "herdr-workbench.replace", context: FIND_KEY_CONTEXT },
-      { keystroke: "ctrl-h", action: "herdr-workbench.replace", context: FIND_KEY_CONTEXT },
-      { keystroke: "escape", action: "herdr-workbench.find-close", context: "WorkbenchEditorFind" },
-      { keystroke: "escape", action: "herdr-workbench.goto-line-close", context: "WorkbenchEditorGotoLine > Input" },
-      { keystroke: "alt-up", action: "herdr-workbench.move-line-up", context: "WorkbenchEditorCode > Input" },
-      { keystroke: "alt-down", action: "herdr-workbench.move-line-down", context: "WorkbenchEditorCode > Input" },
-      { keystroke: "alt-shift-up", action: "herdr-workbench.duplicate-line-up", context: "WorkbenchEditorCode > Input" },
-      { keystroke: "alt-shift-down", action: "herdr-workbench.duplicate-line-down", context: "WorkbenchEditorCode > Input" },
-      { keystroke: "cmd-shift-k", action: "herdr-workbench.delete-line", context: "WorkbenchEditorCode > Input" },
-      { keystroke: "ctrl-shift-k", action: "herdr-workbench.delete-line", context: "WorkbenchEditorCode > Input" },
-      { keystroke: "cmd-/", action: "herdr-workbench.toggle-comment", context: "WorkbenchEditorCode > Input" },
-      { keystroke: "ctrl-/", action: "herdr-workbench.toggle-comment", context: "WorkbenchEditorCode > Input" },
-      { keystroke: "cmd-shift-f", action: "herdr-workbench.search", context: "WorkbenchFilesPane" },
-      { keystroke: "ctrl-shift-f", action: "herdr-workbench.search", context: "WorkbenchFilesPane" },
+      { keystroke: "cmd-f", action: "herdr-paperdock.find", context: FIND_KEY_CONTEXT },
+      { keystroke: "ctrl-f", action: "herdr-paperdock.find", context: FIND_KEY_CONTEXT },
+      { keystroke: "cmd-g", action: "herdr-paperdock.find-next", context: "PaperDockEditor" },
+      { keystroke: "ctrl-g", action: "herdr-paperdock.goto-line", context: "PaperDockEditor > Input || PaperDockEditor" },
+      { keystroke: "cmd-shift-g", action: "herdr-paperdock.find-prev", context: "PaperDockEditor" },
+      { keystroke: "ctrl-shift-g", action: "herdr-paperdock.find-prev", context: "PaperDockEditor" },
+      { keystroke: "f3", action: "herdr-paperdock.find-next", context: "PaperDockEditor" },
+      { keystroke: "shift-f3", action: "herdr-paperdock.find-prev", context: "PaperDockEditor" },
+      { keystroke: "cmd-alt-f", action: "herdr-paperdock.replace", context: FIND_KEY_CONTEXT },
+      { keystroke: "ctrl-h", action: "herdr-paperdock.replace", context: FIND_KEY_CONTEXT },
+      { keystroke: "escape", action: "herdr-paperdock.find-close", context: "PaperDockEditorFind" },
+      { keystroke: "escape", action: "herdr-paperdock.goto-line-close", context: "PaperDockEditorGotoLine > Input" },
+      { keystroke: "alt-up", action: "herdr-paperdock.move-line-up", context: "PaperDockEditorCode > Input" },
+      { keystroke: "alt-down", action: "herdr-paperdock.move-line-down", context: "PaperDockEditorCode > Input" },
+      { keystroke: "alt-shift-up", action: "herdr-paperdock.duplicate-line-up", context: "PaperDockEditorCode > Input" },
+      { keystroke: "alt-shift-down", action: "herdr-paperdock.duplicate-line-down", context: "PaperDockEditorCode > Input" },
+      { keystroke: "cmd-shift-k", action: "herdr-paperdock.delete-line", context: "PaperDockEditorCode > Input" },
+      { keystroke: "ctrl-shift-k", action: "herdr-paperdock.delete-line", context: "PaperDockEditorCode > Input" },
+      { keystroke: "cmd-/", action: "herdr-paperdock.toggle-comment", context: "PaperDockEditorCode > Input" },
+      { keystroke: "ctrl-/", action: "herdr-paperdock.toggle-comment", context: "PaperDockEditorCode > Input" },
+      { keystroke: "cmd-shift-f", action: "herdr-paperdock.search", context: "PaperDockFilesPane" },
+      { keystroke: "ctrl-shift-f", action: "herdr-paperdock.search", context: "PaperDockFilesPane" },
     ]);
-    globalThis.__workbenchEditorKeyBindingsV3Installed = true;
+    globalThis.__paperdockEditorKeyBindingsV3Installed = true;
   } catch {}
 }
 
@@ -266,7 +266,7 @@ function ensureWorkbenchEditorKeyBindings(cx) {
  * @returns {string}
  */
 function getStorageKey(key) {
-  return `herdr-workbench.tabState.${key}`;
+  return `herdr-paperdock.tabState.${key}`;
 }
 
 /**
@@ -592,7 +592,7 @@ sys.stdout.buffer.write(base64.b64encode(out.getbuffer()))
 // Retained group tabs have their own live editor state and never share native editor handles.
 const groupEditorViews = new Map();
 
-export default class WorkbenchEditor extends View {
+export default class PaperDockEditor extends View {
   /**
    * Initializes the view based on whether props().file is provided.
    *
@@ -604,15 +604,15 @@ export default class WorkbenchEditor extends View {
     this.polls = [];
     const p = initialProps?.groupTab ? initialProps : props() || {};
     if (p.group === true || p.dock) {
-      this.group = new WorkbenchEditorGroup(WorkbenchEditor, groupEditorViews, cx, p.dock, p.pane);
+      this.group = new PaperDockEditorGroup(PaperDockEditor, groupEditorViews, cx, p.dock, p.pane);
       return;
     }
     this.groupTab = p.groupTab ?? null;
     this.dockKey = p.dockKey;
-    if (this.dockKey) this.dockGroup = WorkbenchEditorGroup.byKey.get(this.dockKey);
+    if (this.dockKey) this.dockGroup = PaperDockEditorGroup.byKey.get(this.dockKey);
     if (this.groupTab) groupEditorViews.set(this.groupTab, this);
     this.tabMode = typeof p.file === "string" && p.file.length > 0;
-    ensureWorkbenchEditorKeyBindings(cx);
+    ensurePaperDockEditorKeyBindings(cx);
 
     if (this.tabMode) {
       this.initTabMode(p, cx);
@@ -638,7 +638,7 @@ export default class WorkbenchEditor extends View {
     this.stopBackground();
     this.pdfPreview?.close();
     this.mermaid?.close();
-    liveWorkbenchEditors.delete(this);
+    livePaperDockEditors.delete(this);
     this.watched = null;
     this.watchToken = null;
     this.hoveredPath = null;
@@ -689,11 +689,11 @@ export default class WorkbenchEditor extends View {
 
     this.closeModals();
     this.contextMenu = null;
-    const active = shared("herdr-workbench.activeFile");
+    const active = shared("herdr-paperdock.activeFile");
     if (active && active.file === this.file && active.root === this.root) {
-      setShared("herdr-workbench.activeFile", null);
+      setShared("herdr-paperdock.activeFile", null);
     }
-    const openTabsMap = shared("herdr-workbench.openTabs");
+    const openTabsMap = shared("herdr-paperdock.openTabs");
     if (openTabsMap && this.file) {
       const fileKey = this.fileKey || (this.root ? `${this.root}/${this.file}` : this.file);
       const tabStillExists = (spaces() || []).some((sp) =>
@@ -704,7 +704,7 @@ export default class WorkbenchEditor extends View {
       if (!tabStillExists && openTabsMap[fileKey]) {
         const next = { ...openTabsMap };
         delete next[fileKey];
-        setShared("herdr-workbench.openTabs", next);
+        setShared("herdr-paperdock.openTabs", next);
       }
     }
     if (draft) await Promise.allSettled([draft]);
@@ -732,12 +732,12 @@ export default class WorkbenchEditor extends View {
     }
     this.pdfPreview?.close();
     this.mermaid?.close();
-    liveWorkbenchEditors.delete(this);
+    livePaperDockEditors.delete(this);
     this.watchToken = null;
-    const pendingFind = { ...shared("herdr-workbench.groupFind") };
+    const pendingFind = { ...shared("herdr-paperdock.groupFind") };
     if (pendingFind[this.groupTab]) {
       delete pendingFind[this.groupTab];
-      setShared("herdr-workbench.groupFind", pendingFind);
+      setShared("herdr-paperdock.groupFind", pendingFind);
     }
   }
 
@@ -757,7 +757,7 @@ export default class WorkbenchEditor extends View {
     this.root = root;
     this.on = typeof p.on === "string" ? p.on : null;
     this.fileKey = toFileKey(this.root, this.file);
-    liveWorkbenchEditors.add(this);
+    livePaperDockEditors.add(this);
 
     // Look up cached state (in-memory LRU or sessionStorage) to restore where the user was
     const cached = this.groupTab ? null : fileTabStates.get(this.fileKey) || loadPersistedTabState(this.fileKey);
@@ -771,7 +771,7 @@ export default class WorkbenchEditor extends View {
     this.minimap.start(cx);
     this.syntax = new TabSyntax();
     this.explicitWrap = typeof p.wrap === "boolean";
-    const savedWrap = shared("herdr-workbench.wrap");
+    const savedWrap = shared("herdr-paperdock.wrap");
     this.wrap = this.explicitWrap ? p.wrap : typeof cached?.wrap === "boolean" ? cached.wrap : savedWrap === true;
 
     this.rawText = cached?.rawText ?? null;
@@ -816,8 +816,8 @@ export default class WorkbenchEditor extends View {
 
     // The Find widget owns the query and the overlay draws its matches
     // over the native editor.
-    const persistedFind = normalizeFindPrefs(shared("herdr-workbench.find"));
-    const persistedReplace = normalizeReplacePrefs(shared("herdr-workbench.find"));
+    const persistedFind = normalizeFindPrefs(shared("herdr-paperdock.find"));
+    const persistedReplace = normalizeReplacePrefs(shared("herdr-paperdock.find"));
     const propFind = normalizeFindProp(p.find);
     const propSignature = findPropSignature(p.find);
     const consumedFindSignature = cached?.findPropSignature ?? null;
@@ -1000,19 +1000,19 @@ export default class WorkbenchEditor extends View {
       if (entry?.imageSrc) {
         const name = entry.imageSrc.slice(entry.imageSrc.lastIndexOf("/") + 1);
         const prefix = name.replace(/-\d+\.[^.]+$/, "");
-        exec("sh", ["-c", 'rm -f "$1/$2"-*', "rm", `${appHome()}/cache/herdr-workbench`, prefix]).catch(() => null);
+        exec("sh", ["-c", 'rm -f "$1/$2"-*', "rm", `${appHome()}/cache/herdr-paperdock`, prefix]).catch(() => null);
       }
     }
   }
 
   /**
-   * Records this open tab in shared("herdr-workbench.openTabs").
+   * Records this open tab in shared("herdr-paperdock.openTabs").
    *
    * @param {Record<string, any>} p
    */
   registerOpenTab(p) {
     const fileKey = this.fileKey || (this.root ? `${this.root}/${this.file}` : this.file);
-    const openTabsMap = shared("herdr-workbench.openTabs") || {};
+    const openTabsMap = shared("herdr-paperdock.openTabs") || {};
     let tabId = null;
     let tabName = null;
 
@@ -1056,13 +1056,13 @@ export default class WorkbenchEditor extends View {
         tabId,
       }),
     };
-    setShared("herdr-workbench.openTabs", updatedOpenTabs);
+    setShared("herdr-paperdock.openTabs", updatedOpenTabs);
   }
 
   /**
    * Whether this file tab is currently a disposable preview tab.
    *
-   * The flag lives in shared("herdr-workbench.openTabs") so the tab bar and the
+   * The flag lives in shared("herdr-paperdock.openTabs") so the tab bar and the
    * Files pane can style the same state. Reading it on demand keeps this view
    * correct when the tab bar promotes the tab.
    *
@@ -1070,7 +1070,7 @@ export default class WorkbenchEditor extends View {
    */
   isPreviewTab() {
     if (!this.fileKey) return false;
-    return isPreviewOpenTab((shared("herdr-workbench.openTabs") || {})[this.fileKey]);
+    return isPreviewOpenTab((shared("herdr-paperdock.openTabs") || {})[this.fileKey]);
   }
 
   /**
@@ -1137,9 +1137,9 @@ export default class WorkbenchEditor extends View {
       return;
     }
     if (!this.fileKey) return;
-    const openTabsMap = shared("herdr-workbench.openTabs") || {};
+    const openTabsMap = shared("herdr-paperdock.openTabs") || {};
     const { next, promoted } = promotePreviewEntry(openTabsMap, this.fileKey);
-    if (promoted) setShared("herdr-workbench.openTabs", next);
+    if (promoted) setShared("herdr-paperdock.openTabs", next);
   }
 
   /**
@@ -1153,7 +1153,7 @@ export default class WorkbenchEditor extends View {
     let changed = false;
 
     // Moves are queued per editor because hidden views may miss shared updates.
-    const renamed = shared("herdr-workbench.renamedFile");
+    const renamed = shared("herdr-paperdock.renamedFile");
     const matchesRename =
       renamed &&
       renamed.timestamp &&
@@ -1185,21 +1185,21 @@ export default class WorkbenchEditor extends View {
     // update in place, so the click leaves a pending record in shared state and
     // the mounted tab picks it up here. Records are single-use and expire, so a
     // stale one cannot re-open find in a later tab of the same file.
-    const groupFind = this.groupTab ? shared("herdr-workbench.groupFind") : null;
+    const groupFind = this.groupTab ? shared("herdr-paperdock.groupFind") : null;
     if (groupFind?.[this.groupTab]) {
       const find = normalizeFindProp(groupFind[this.groupTab]);
       delete groupFind[this.groupTab];
-      setShared("herdr-workbench.groupFind", groupFind);
+      setShared("herdr-paperdock.groupFind", groupFind);
       if (find) {
         this.applyFindProp(find, cx);
         changed = true;
       }
     }
-    const pendingFind = this.groupTab ? null : shared("herdr-workbench.pendingFind");
+    const pendingFind = this.groupTab ? null : shared("herdr-paperdock.pendingFind");
     if (pendingFind) {
       if (shouldConsumePendingFind(pendingFind, this.fileKey, this.lastPendingFindTimestamp)) {
         this.lastPendingFindTimestamp = pendingFind.timestamp;
-        setShared("herdr-workbench.pendingFind", null);
+        setShared("herdr-paperdock.pendingFind", null);
         const find = normalizeFindProp(pendingFind.find);
         if (find) {
           this.applyFindProp(find, cx);
@@ -1209,7 +1209,7 @@ export default class WorkbenchEditor extends View {
         Number.isFinite(Number(pendingFind.timestamp)) &&
         Date.now() - Number(pendingFind.timestamp) > PENDING_FIND_TTL_MS
       ) {
-        setShared("herdr-workbench.pendingFind", null);
+        setShared("herdr-paperdock.pendingFind", null);
       }
     }
 
@@ -1218,7 +1218,7 @@ export default class WorkbenchEditor extends View {
       const allTabs = (spaces() || []).flatMap((sp) => sp.tabs || []);
       const activeSpace = (spaces() || []).find((s) => s.active);
       const activeSpaceTabs = activeSpace?.tabs ?? [];
-      const openTabsMap = shared("herdr-workbench.openTabs") || {};
+      const openTabsMap = shared("herdr-paperdock.openTabs") || {};
       // The parent pane records the id a moment after tab.new; recovering it
       // here matters when this view mounts before spaces() lists the tab and
       // the user has already switched away. Restrict the recovery to the
@@ -1244,7 +1244,7 @@ export default class WorkbenchEditor extends View {
         if (matchedTab) {
           this.tabId = matchedTab.id;
           if (openTabsMap[this.fileKey] && openTabsMap[this.fileKey].tabId !== this.tabId) {
-            setShared("herdr-workbench.openTabs", {
+            setShared("herdr-paperdock.openTabs", {
               ...openTabsMap,
               [this.fileKey]: {
                 ...openTabsMap[this.fileKey],
@@ -1258,7 +1258,7 @@ export default class WorkbenchEditor extends View {
     }
 
     if (!this.explicitWrap) {
-      const sharedWrap = shared("herdr-workbench.wrap") === true;
+      const sharedWrap = shared("herdr-paperdock.wrap") === true;
       if (this.wrap !== sharedWrap) {
         this.wrap = sharedWrap;
         changed = true;
@@ -1646,7 +1646,7 @@ export default class WorkbenchEditor extends View {
         }
         return null;
       };
-      return Boolean(findNode(layout(), "herdr-workbench-group"));
+      return Boolean(findNode(layout(), "herdr-paperdock-group"));
     }
     const f = focused();
     if (this.tabId && f?.tab) return f.tab === this.tabId;
@@ -1691,7 +1691,7 @@ export default class WorkbenchEditor extends View {
     const activeTab = activeSpace?.tabs?.find((t) => t.active);
     const allPanes = panes() || [];
     const found = allPanes.find((p) => {
-      if (p.mod !== "herdr-workbench") return false;
+      if (p.mod !== "herdr-paperdock") return false;
       if (activeTab && p.tab !== activeTab.id) return false;
       return p.props?.file === this.file || p.title === splitPathInfo(this.file).base;
     });
@@ -1955,7 +1955,7 @@ export default class WorkbenchEditor extends View {
     if (this.wrap === wrap) return;
     this.wrap = wrap;
     this.explicitWrap = true;
-    setShared("herdr-workbench.wrap", wrap);
+    setShared("herdr-paperdock.wrap", wrap);
     this.updateCachedTabState({ wrap });
     // In place: rebuilding would color the file again and lose undo.
     if (this.code && this.editorInputs) {
@@ -2130,7 +2130,7 @@ export default class WorkbenchEditor extends View {
         .child(label);
 
     return h_flex()
-      .id("herdr-workbench-zoom")
+      .id("herdr-paperdock-zoom")
       .flex_none()
       .items_center()
       .gap(1)
@@ -2184,7 +2184,7 @@ export default class WorkbenchEditor extends View {
         .child(label);
     };
     return h_flex()
-      .id("herdr-workbench-pdf-pages")
+      .id("herdr-paperdock-pdf-pages")
       .flex_none()
       .items_center()
       .gap(2)
@@ -2306,7 +2306,7 @@ export default class WorkbenchEditor extends View {
             : `${this.lineCount} line${this.lineCount === 1 ? "" : "s"} · ${langLabel}`;
     const isCodeView = this.showsCodeView();
     const preview = this.isPreviewTab();
-    const tabId = fileElementId("herdr-workbench-tab", this.fileKey);
+    const tabId = fileElementId("herdr-paperdock-tab", this.fileKey);
     const reserve = this.headerReserve();
 
     return v_flex()
@@ -2318,18 +2318,18 @@ export default class WorkbenchEditor extends View {
       .text_color(t.foreground)
       .text_size(13)
       .track_focus(this.focusHandle)
-      .key_context("WorkbenchEditor")
-      .on_action("herdr-workbench.find", (_event, cx) => this.openFind(cx, { seedSelection: true }))
-      .on_action("herdr-workbench.replace", (_event, cx) => this.openFindReplace(cx))
-      .on_action("herdr-workbench.find-next", (_event, cx) => this.stepFindOrOpen(1, cx))
-      .on_action("herdr-workbench.find-prev", (_event, cx) => this.stepFindOrOpen(-1, cx))
-      .on_action("herdr-workbench.find-close", (_event, cx) => this.closeFind(cx))
-      .on_action("herdr-workbench.goto-line", (_event, cx) => this.openGotoLine(cx))
+      .key_context("PaperDockEditor")
+      .on_action("herdr-paperdock.find", (_event, cx) => this.openFind(cx, { seedSelection: true }))
+      .on_action("herdr-paperdock.replace", (_event, cx) => this.openFindReplace(cx))
+      .on_action("herdr-paperdock.find-next", (_event, cx) => this.stepFindOrOpen(1, cx))
+      .on_action("herdr-paperdock.find-prev", (_event, cx) => this.stepFindOrOpen(-1, cx))
+      .on_action("herdr-paperdock.find-close", (_event, cx) => this.closeFind(cx))
+      .on_action("herdr-paperdock.goto-line", (_event, cx) => this.openGotoLine(cx))
       .on_key_down((event, cx) => this.handleKeyDown(event, cx))
       .on_key_up((event, cx) => this.handleKeyUp(event, cx))
       .on_mouse_down("left", () => {
         if (!this.code && !this.isImage && !this.isXlsx) this.focusHandle?.focus();
-        setShared("herdr-workbench.activeFile", { root: this.root, file: this.file });
+        setShared("herdr-paperdock.activeFile", { root: this.root, file: this.file });
         const paneId = this.findCurrentPaneId();
         if (paneId) run("pane.focus", { pane: paneId });
       })
@@ -2385,7 +2385,7 @@ export default class WorkbenchEditor extends View {
               .when(!this.isImage && !this.isXlsx && !this.isPdf, (e) =>
                 e.child(
                   h_flex()
-                    .id("herdr-workbench-copy")
+                    .id("herdr-paperdock-copy")
                     .flex_none()
                     .w(24)
                     .h(24)
@@ -2401,7 +2401,7 @@ export default class WorkbenchEditor extends View {
                       cx.write_to_clipboard(textToCopy);
                       notify({ title: "File copied", body: base, level: "success", timeout: 1500 });
                     })
-                    .child(svg("mods/herdr-workbench/copy.svg").size(12))
+                    .child(svg("mods/herdr-paperdock/copy.svg").size(12))
                 )
               )
               .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(dir))
@@ -2429,7 +2429,7 @@ export default class WorkbenchEditor extends View {
               .when(this.isReadonly(), (e) =>
                 e.child(
                   h_flex()
-                    .id("herdr-workbench-readonly")
+                    .id("herdr-paperdock-readonly")
                     .flex_none()
                     .w(24)
                     .h(24)
@@ -2439,13 +2439,13 @@ export default class WorkbenchEditor extends View {
                     .bg(t.raised)
                     .text_color(t.dim)
                     .tooltip(this.readonlyReason() || "Read-only")
-                    .child(svg("mods/herdr-workbench/lock.svg").size(12))
+                    .child(svg("mods/herdr-paperdock/lock.svg").size(12))
                 )
               )
               .when(!this.isReadonly(), (e) =>
                 e.child(
                   h_flex()
-                    .id("herdr-workbench-save")
+                    .id("herdr-paperdock-save")
                     .flex_none()
                     .w(24)
                     .h(24)
@@ -2475,7 +2475,7 @@ export default class WorkbenchEditor extends View {
                         .cursor_default()
                         .tooltip("Saving…")
                     )
-                    .child(svg("mods/herdr-workbench/save.svg").size(12))
+                    .child(svg("mods/herdr-paperdock/save.svg").size(12))
                 )
               )
               .when(hasPreview, (e) =>
@@ -2502,7 +2502,7 @@ export default class WorkbenchEditor extends View {
                         .hover((s) => s.bg(this.viewMode === "preview" ? t.selected : t.hover))
                         .tooltip(isSvg ? "Rendered SVG preview" : isMarkdown ? "Rendered Markdown preview" : "Rendered CSV/TSV table preview")
                         .on_click((_e, cx) => this.setViewMode("preview", cx))
-                        .child(svg("mods/herdr-workbench/eye.svg").size(12))
+                        .child(svg("mods/herdr-paperdock/eye.svg").size(12))
                     )
                     .child(
                       h_flex()
@@ -2519,7 +2519,7 @@ export default class WorkbenchEditor extends View {
                         .hover((s) => s.bg(this.viewMode === "code" ? t.selected : t.hover))
                         .tooltip("Raw code and syntax view")
                         .on_click((_e, cx) => this.setViewMode("code", cx))
-                        .child(svg("mods/herdr-workbench/code.svg").size(12))
+                        .child(svg("mods/herdr-paperdock/code.svg").size(12))
                     )
                 )
               )
@@ -2528,7 +2528,7 @@ export default class WorkbenchEditor extends View {
               .when(!this.isImage && !this.isPdf, (e) =>
                 e.child(
                   h_flex()
-                    .id("herdr-workbench-find")
+                    .id("herdr-paperdock-find")
                     .flex_none()
                     .w(24)
                     .h(24)
@@ -2541,13 +2541,13 @@ export default class WorkbenchEditor extends View {
                     .hover((s) => s.bg(this.find?.open ? t.selected : t.hover))
                     .tooltip(tr("Find in file (Cmd+F / F3)"))
                     .on_click((_e, cx) => this.openFind(cx, { seedSelection: true }))
-                    .child(svg("mods/herdr-workbench/search.svg").size(12))
+                    .child(svg("mods/herdr-paperdock/search.svg").size(12))
                 )
               )
               .when(isCodeView, (e) =>
                 e.child(
                   h_flex()
-                    .id("herdr-workbench-wrap")
+                    .id("herdr-paperdock-wrap")
                     .flex_none()
                     .w(24)
                     .h(24)
@@ -2564,14 +2564,14 @@ export default class WorkbenchEditor extends View {
                         : "Scroll lines horizontally (Alt+Z)"
                     )
                     .on_click((_e, cx) => this.setWrap(!this.wrap, cx))
-                    .child(svg("mods/herdr-workbench/wrap.svg").size(12))
+                    .child(svg("mods/herdr-paperdock/wrap.svg").size(12))
                 )
               )
               .when(isCodeView, (e) => {
                 const on = this.minimap.enabled;
                 return e.child(
                   h_flex()
-                    .id("herdr-workbench-minimap-toggle")
+                    .id("herdr-paperdock-minimap-toggle")
                     .flex_none()
                     .w(24)
                     .h(24)
@@ -2584,12 +2584,12 @@ export default class WorkbenchEditor extends View {
                     .hover((s) => s.bg(on ? t.selected : t.hover))
                     .tooltip(on ? "Hide minimap" : "Show minimap")
                     .on_click((_e, cx) => this.minimap.toggle(cx))
-                    .child(svg("mods/herdr-workbench/minimap.svg").size(12))
+                    .child(svg("mods/herdr-paperdock/minimap.svg").size(12))
                 );
               })
               .when(!this.groupTab, (element) => element.child(
                 h_flex()
-                  .id("herdr-workbench-split-right")
+                  .id("herdr-paperdock-split-right")
                   .flex_none()
                   .w(24)
                   .h(24)
@@ -2601,11 +2601,11 @@ export default class WorkbenchEditor extends View {
                   .text_color(t.dim)
                   .tooltip("Split right (Cmd+\\)")
                   .on_click((_e, cx) => this.splitPane("right", cx))
-                  .child(svg("mods/herdr-workbench/split-right.svg").size(13))
+                  .child(svg("mods/herdr-paperdock/split-right.svg").size(13))
               ))
               .when(!this.groupTab, (element) => element.child(
                 h_flex()
-                  .id("herdr-workbench-split-down")
+                  .id("herdr-paperdock-split-down")
                   .flex_none()
                   .w(24)
                   .h(24)
@@ -2617,11 +2617,11 @@ export default class WorkbenchEditor extends View {
                   .text_color(t.dim)
                   .tooltip("Split down")
                   .on_click((_e, cx) => this.splitPane("down", cx))
-                  .child(svg("mods/herdr-workbench/split-down.svg").size(13))
+                  .child(svg("mods/herdr-paperdock/split-down.svg").size(13))
               ))
               .child(
                 h_flex()
-                  .id("herdr-workbench-refresh")
+                  .id("herdr-paperdock-refresh")
                   .flex_none()
                   .w(24)
                   .h(24)
@@ -2639,14 +2639,14 @@ export default class WorkbenchEditor extends View {
                     }
                     this.loadFile(cx);
                   })
-                  .child(svg("mods/herdr-workbench/refresh.svg").size(12))
+                  .child(svg("mods/herdr-paperdock/refresh.svg").size(12))
               )
               .when(
                 this.isInSplitTab(),
                 (el) =>
                   el.child(
                     h_flex()
-                      .id("herdr-workbench-close-pane")
+                      .id("herdr-paperdock-close-pane")
                       .flex_none()
                       .w(24)
                       .h(24)
@@ -2658,7 +2658,7 @@ export default class WorkbenchEditor extends View {
                       .text_color(t.dim)
                       .tooltip(tr("Close pane"))
                       .on_click((_e, cx) => this.closePane(cx))
-                      .child(svg("mods/herdr-workbench/close.svg").size(12))
+                      .child(svg("mods/herdr-paperdock/close.svg").size(12))
                   )
               )
           )
@@ -2666,7 +2666,7 @@ export default class WorkbenchEditor extends View {
       .child(draftBar(this, t))
       .child(
         v_flex()
-          .id("herdr-workbench-content")
+          .id("herdr-paperdock-content")
           .relative()
           .flex_1()
           .min_h(0)
@@ -2745,9 +2745,9 @@ export default class WorkbenchEditor extends View {
     const src = this.root ? `${this.root}/${file}` : file;
     const ext = splitPathInfo(file).ext;
     const safe = src.replace(/[^A-Za-z0-9._-]+/g, "_").slice(-120);
-    const rel = `cache/herdr-workbench/${safe}-${Date.now()}.${ext}`;
+    const rel = `cache/herdr-paperdock/${safe}-${Date.now()}.${ext}`;
     const home = appHome();
-    const dir = `${home}/cache/herdr-workbench`;
+    const dir = `${home}/cache/herdr-paperdock`;
     // Copy, then drop every older copy of this same image.
     const script = 'mkdir -p "$1" && cp -f "$4" "$3" && for old in "$1/$2"-*; do [ "$old" = "$3" ] || rm -f "$old"; done';
     this.imageLoading = true;
@@ -2762,7 +2762,7 @@ export default class WorkbenchEditor extends View {
       // `.ico` is dropped with the older copies below.
       const icoPng = ext === "ico" && bytes ? extractIcoPng(bytes) : null;
       if (icoPng) {
-        const pngRel = `cache/herdr-workbench/${safe}-${Date.now()}.png`;
+        const pngRel = `cache/herdr-paperdock/${safe}-${Date.now()}.png`;
         const pngPath = `${home}/${pngRel}`;
         let ok = false;
         try {
@@ -2809,9 +2809,9 @@ export default class WorkbenchEditor extends View {
     if (typeof sourceText !== "string") return;
     const src = this.root ? `${this.root}/${this.file}` : this.file;
     const safe = src.replace(/[^A-Za-z0-9._-]+/g, "_").slice(-120);
-    const rel = `cache/herdr-workbench/${safe}-${Date.now()}.svg`;
+    const rel = `cache/herdr-paperdock/${safe}-${Date.now()}.svg`;
     const home = appHome();
-    const dir = `${home}/cache/herdr-workbench`;
+    const dir = `${home}/cache/herdr-paperdock`;
     const fullPath = `${home}/${rel}`;
     const prepared = this.isTruncated ? null : prepareSvgPreviewInfo(sourceText);
     this.imageLoading = true;
@@ -3173,7 +3173,7 @@ export default class WorkbenchEditor extends View {
    * @returns {import("gpui-kit").Element}
    */
   renderSpreadsheetView(t) {
-    const tableId = fileElementId("herdr-workbench-spreadsheet", this.fileKey);
+    const tableId = fileElementId("herdr-paperdock-spreadsheet", this.fileKey);
     const workbook = this.spreadsheet;
     if (!workbook) {
       return v_flex()
@@ -3348,7 +3348,7 @@ export default class WorkbenchEditor extends View {
         .justify_center()
         .child(div().max_w(620).text_size(12).text_color(t.dim).child("Image preview works only for files on this machine."));
     }
-    const imgId = fileElementId("herdr-workbench-image", this.fileKey);
+    const imgId = fileElementId("herdr-paperdock-image", this.fileKey);
     return v_flex()
       .id(imgId)
       .flex_1()
@@ -3388,7 +3388,7 @@ export default class WorkbenchEditor extends View {
         .justify_center()
         .child(div().max_w(620).text_size(12).text_color(t.dim).child("Image preview works only for files on this machine."));
     }
-    const svgId = fileElementId("herdr-workbench-svg", this.fileKey);
+    const svgId = fileElementId("herdr-paperdock-svg", this.fileKey);
     return v_flex()
       .id(svgId)
       .flex_1()
@@ -3444,7 +3444,7 @@ export default class WorkbenchEditor extends View {
     const source = this.isPdf ? this.pdfPreview.image.path : this.imageSrc;
     const size = this.isPdf ? this.pdfPreview.image.size : this.imageSize;
     const viewport = this.pictureViewport;
-    const picId = fileElementId("herdr-workbench-picture", this.fileKey);
+    const picId = fileElementId("herdr-paperdock-picture", this.fileKey);
 
     const scrollArea = v_flex()
       .id(picId)
@@ -3542,7 +3542,7 @@ export default class WorkbenchEditor extends View {
    */
   renderMarkdownView(t, cx) {
     const codeFont = settings()?.font_family ?? null;
-    const mdId = fileElementId("herdr-workbench-markdown", this.fileKey);
+    const mdId = fileElementId("herdr-paperdock-markdown", this.fileKey);
     const layout = this.markdown;
     if ((this.preparedText ?? "").length <= MARKDOWN_RENDER_CHARS) this.prepareMarkdown();
     const viewportHeight = this.mdSize?.height || this.tabViewport?.height || 600;
@@ -3667,23 +3667,23 @@ export default class WorkbenchEditor extends View {
    */
   renderCodeView(t) {
     if (this.code) {
-      const codeId = fileElementId("herdr-workbench-code", this.fileKey);
+      const codeId = fileElementId("herdr-paperdock-code", this.fileKey);
       return v_flex()
         .flex_1()
         .min_h(0)
         .when(!this.isReadonly(), (view) =>
           view
-            .key_context("WorkbenchEditorCode")
-            .on_action("herdr-workbench.move-line-up", (_event, cx) => this.editSelectedLines("move", -1, cx))
-            .on_action("herdr-workbench.move-line-down", (_event, cx) => this.editSelectedLines("move", 1, cx))
-            .on_action("herdr-workbench.duplicate-line-up", (_event, cx) => this.editSelectedLines("duplicate", -1, cx))
-            .on_action("herdr-workbench.duplicate-line-down", (_event, cx) => this.editSelectedLines("duplicate", 1, cx))
-            .on_action("herdr-workbench.delete-line", (_event, cx) => this.editSelectedLines("delete", 0, cx))
-            .on_action("herdr-workbench.toggle-comment", (_event, cx) => this.toggleLineComment(cx))
+            .key_context("PaperDockEditorCode")
+            .on_action("herdr-paperdock.move-line-up", (_event, cx) => this.editSelectedLines("move", -1, cx))
+            .on_action("herdr-paperdock.move-line-down", (_event, cx) => this.editSelectedLines("move", 1, cx))
+            .on_action("herdr-paperdock.duplicate-line-up", (_event, cx) => this.editSelectedLines("duplicate", -1, cx))
+            .on_action("herdr-paperdock.duplicate-line-down", (_event, cx) => this.editSelectedLines("duplicate", 1, cx))
+            .on_action("herdr-paperdock.delete-line", (_event, cx) => this.editSelectedLines("delete", 0, cx))
+            .on_action("herdr-paperdock.toggle-comment", (_event, cx) => this.toggleLineComment(cx))
         )
         .child(Editor.new(this.code).id(codeId).flex_1().min_h(0));
     }
-    const emptyId = fileElementId("herdr-workbench-code-empty", this.fileKey);
+    const emptyId = fileElementId("herdr-paperdock-code-empty", this.fileKey);
     return v_flex()
       .id(emptyId)
       .flex_1()
@@ -3787,7 +3787,7 @@ export default class WorkbenchEditor extends View {
   /** Renders the Go to Line field with keyboard dismissal and validation feedback. */
   renderGotoLine(t) {
     return v_flex()
-      .id("herdr-workbench-goto-line")
+      .id("herdr-paperdock-goto-line")
       .absolute()
       .top(8)
       .right(12 + this.minimap.inset)
@@ -3799,21 +3799,21 @@ export default class WorkbenchEditor extends View {
       .bg(t.raised)
       .border_1()
       .border_color(t.border)
-      .key_context("WorkbenchEditorGotoLine")
-      .on_action("herdr-workbench.goto-line-close", (_event, cx) => this.closeGotoLine(cx))
+      .key_context("PaperDockEditorGotoLine")
+      .on_action("herdr-paperdock.goto-line-close", (_event, cx) => this.closeGotoLine(cx))
       .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
       .child(h_flex()
         .items_center()
         .justify_between()
         .child(div().text_size(12).child(tr("Go to Line")))
         .child(div()
-          .id("herdr-workbench-goto-line-close")
+          .id("herdr-paperdock-goto-line-close")
           .cursor_pointer()
           .tooltip(tr("Close (Esc)"))
           .on_click((_event, cx) => this.closeGotoLine(cx))
-          .child(svg("mods/herdr-workbench/close.svg").size(12))))
+          .child(svg("mods/herdr-paperdock/close.svg").size(12))))
       .child(Input.new(this.gotoLineInput)
-        .id("herdr-workbench-goto-line-input")
+        .id("herdr-paperdock-goto-line-input")
         .h(24)
         .w_full()
         .px(7)
@@ -3853,7 +3853,7 @@ export default class WorkbenchEditor extends View {
    */
   persistFindPrefs() {
     if (!this.find) return;
-    setShared("herdr-workbench.find", {
+    setShared("herdr-paperdock.find", {
       query: this.find.query,
       caseSensitive: this.find.caseSensitive,
       wholeWord: this.find.wholeWord,
@@ -4552,7 +4552,7 @@ export default class WorkbenchEditor extends View {
     // Collapsible sidebar sections and the workspace search state. Search
     // results live in memory; the actual scan runs off the UI thread in
     // executeSearch and is discarded when its token is stale.
-    this.sections = p.fileGroupPicker ? { explorer: true, search: false } : normalizeSections(shared("herdr-workbench.sections"));
+    this.sections = p.fileGroupPicker ? { explorer: true, search: false } : normalizeSections(shared("herdr-paperdock.sections"));
     this.search = {
       query: "",
       caseSensitive: false,
@@ -4620,11 +4620,11 @@ export default class WorkbenchEditor extends View {
       this.includeInput.set_value(this.search.include);
       this.excludeInput.set_value(this.search.exclude);
       this.sections.search = true;
-      setShared("herdr-workbench.sections", { ...this.sections });
+      setShared("herdr-paperdock.sections", { ...this.sections });
     }
 
     // Sanitize any poisoned openTabs entries loaded from shared state
-    const openTabsMap = shared("herdr-workbench.openTabs");
+    const openTabsMap = shared("herdr-paperdock.openTabs");
     if (openTabsMap && typeof openTabsMap === "object") {
       let changed = false;
       const cleaned = {};
@@ -4636,7 +4636,7 @@ export default class WorkbenchEditor extends View {
         cleaned[k] = v;
       }
       if (changed) {
-        setShared("herdr-workbench.openTabs", cleaned);
+        setShared("herdr-paperdock.openTabs", cleaned);
       }
     }
 
@@ -4692,7 +4692,7 @@ export default class WorkbenchEditor extends View {
     const walk = (node) => {
       if (!node || node.hidden) return false;
       if (node.id === "panel-body" && node.active && node.active !== "files") return false;
-      if (node.id === "files" || node.content?.mod === "herdr-workbench") return true;
+      if (node.id === "files" || node.content?.mod === "herdr-paperdock") return true;
       return (node.children ?? []).some(walk);
     };
     return walk(tree);
@@ -4775,8 +4775,8 @@ export default class WorkbenchEditor extends View {
       spaces: sp,
       focused: focused(),
       panes: panes(),
-      openTabs: shared("herdr-workbench.openTabs"),
-      activeFile: shared("herdr-workbench.activeFile"),
+      openTabs: shared("herdr-paperdock.openTabs"),
+      activeFile: shared("herdr-paperdock.activeFile"),
       currentRoot: this.root,
       entries: this.entries,
       marks: this.marks,
@@ -5140,13 +5140,13 @@ export default class WorkbenchEditor extends View {
     if (picker) return;
     const activeTabs = activeSpace?.tabs ?? [];
     const allTabs = (spaces() || []).flatMap((space) => space.tabs || []);
-    const openTabsMap = shared("herdr-workbench.openTabs") || {};
+    const openTabsMap = shared("herdr-paperdock.openTabs") || {};
     const fileKey = toFileKey(this.root, path);
 
     // A search result can target an already-open tab, where props cannot
     // change. Leave a pending record that the mounted tab consumes.
     if (options?.find) {
-      setShared("herdr-workbench.pendingFind", {
+      setShared("herdr-paperdock.pendingFind", {
         fileKey,
         find: options.find,
         timestamp: Date.now(),
@@ -5154,7 +5154,7 @@ export default class WorkbenchEditor extends View {
     }
 
     this.selectedFile = path;
-    setShared("herdr-workbench.activeFile", { root: this.root, file: path });
+    setShared("herdr-paperdock.activeFile", { root: this.root, file: path });
 
     // The two click events of a double-click arrive while the first tab is
     // still being created. Promote that pending preview instead of opening a
@@ -5162,14 +5162,14 @@ export default class WorkbenchEditor extends View {
     const pending = this.pendingFileOpen;
     if (shouldCoalescePendingOpen(pending, fileKey)) {
       if (permanent) {
-        setShared("herdr-workbench.openTabs", setOpenTabPreview(openTabsMap, fileKey, false));
+        setShared("herdr-paperdock.openTabs", setOpenTabPreview(openTabsMap, fileKey, false));
       }
       cx.notify();
       return;
     }
 
     const editorTabIds = new Set(
-      (panes() || []).filter((pane) => pane.mod === "herdr-workbench").map((pane) => pane.tab)
+      (panes() || []).filter((pane) => pane.mod === "herdr-paperdock").map((pane) => pane.tab)
     );
     const pinnedTabIds = shared("tabs.pinned") ?? [];
 
@@ -5230,7 +5230,7 @@ export default class WorkbenchEditor extends View {
       run("pane.split", {
         direction,
         pane: splitTarget,
-        mod: "herdr-workbench",
+        mod: "herdr-paperdock",
         props: tabProps,
       });
       if (splitTarget === placement.targetPaneId) run("pane.close", { pane: placement.targetPaneId });
@@ -5245,7 +5245,7 @@ export default class WorkbenchEditor extends View {
           preview: false,
         }),
       };
-      setShared("herdr-workbench.openTabs", nextOpenTabs);
+      setShared("herdr-paperdock.openTabs", nextOpenTabs);
       cx.notify();
       return;
     }
@@ -5254,12 +5254,12 @@ export default class WorkbenchEditor extends View {
       const tabProps = { folder: this.root, file: path };
       if (this.on) tabProps.on = this.on;
       if (options?.find) tabProps.find = options.find;
-      run("tab.new", { name: tabName, mod: "herdr-workbench", props: tabProps });
+      run("tab.new", { name: tabName, mod: "herdr-paperdock", props: tabProps });
       if (placement.closeTabId) {
         run("tab.close", { id: placement.closeTabId });
       }
       const nextOpenTabs = setOpenTabPreview(updatedOpenTabs, fileKey, !permanent);
-      setShared("herdr-workbench.openTabs", nextOpenTabs);
+      setShared("herdr-paperdock.openTabs", nextOpenTabs);
       this.pendingFileOpen = { fileKey, at: Date.now() };
       cx.timer?.after?.(650, () => {
         if (this.pendingFileOpen?.fileKey === fileKey) this.pendingFileOpen = null;
@@ -5272,7 +5272,7 @@ export default class WorkbenchEditor extends View {
       const nextOpenTabs = permanent
         ? setOpenTabPreview(updatedOpenTabs, fileKey, false)
         : updatedOpenTabs;
-      setShared("herdr-workbench.openTabs", nextOpenTabs);
+      setShared("herdr-paperdock.openTabs", nextOpenTabs);
       run("tab.select", { id: placement.tabId });
       cx.notify();
       return;
@@ -5300,13 +5300,13 @@ export default class WorkbenchEditor extends View {
     }
 
     nextOpenTabs = setOpenTabPreview(nextOpenTabs, fileKey, !permanent);
-    setShared("herdr-workbench.openTabs", nextOpenTabs);
+    setShared("herdr-paperdock.openTabs", nextOpenTabs);
     this.pendingFileOpen = { fileKey, at: Date.now() };
 
     const tabProps = { folder: this.root, file: path };
     if (this.on) tabProps.on = this.on;
     if (options?.find) tabProps.find = options.find;
-    run("tab.new", { name: tabName, mod: "herdr-workbench", props: tabProps });
+    run("tab.new", { name: tabName, mod: "herdr-paperdock", props: tabProps });
 
     // The replacement now exists, so closing the old preview cannot take the
     // whole space with it.
@@ -5323,9 +5323,9 @@ export default class WorkbenchEditor extends View {
       const activeSp = (spaces() || []).find((s) => s.active);
       const activeTab = (activeSp?.tabs || []).find((t) => t.active);
       if (activeTab?.id && isTabMatchingFile(activeTab.name, path, this.root)) {
-        const currentTabs = shared("herdr-workbench.openTabs") || {};
+        const currentTabs = shared("herdr-paperdock.openTabs") || {};
         if (currentTabs[fileKey]) {
-          setShared("herdr-workbench.openTabs", {
+          setShared("herdr-paperdock.openTabs", {
             ...currentTabs,
             [fileKey]: {
               ...currentTabs[fileKey],
@@ -5528,7 +5528,7 @@ export default class WorkbenchEditor extends View {
       try {
         await renamePath(root, oldPath, newPath, on);
 
-        setShared("herdr-workbench.renamedFile", {
+        setShared("herdr-paperdock.renamedFile", {
           root,
           oldPath,
           newPath,
@@ -5537,11 +5537,11 @@ export default class WorkbenchEditor extends View {
 
         if (this.selectedFile === oldPath) {
           this.selectedFile = newPath;
-          setShared("herdr-workbench.activeFile", { root, file: newPath });
+          setShared("herdr-paperdock.activeFile", { root, file: newPath });
         }
         if (this.root === root && this.on === on) this.remapTreeSelection(oldPath, newPath);
 
-        const openTabs = shared("herdr-workbench.openTabs");
+        const openTabs = shared("herdr-paperdock.openTabs");
         if (openTabs && typeof openTabs === "object") {
           const oldKey = root ? `${root}/${oldPath}` : oldPath;
           const newKey = root ? `${root}/${newPath}` : newPath;
@@ -5549,7 +5549,7 @@ export default class WorkbenchEditor extends View {
             const entry = openTabs[oldKey];
             delete openTabs[oldKey];
             openTabs[newKey] = { ...entry, file: newPath, tabName: resolvedName };
-            setShared("herdr-workbench.openTabs", openTabs);
+            setShared("herdr-paperdock.openTabs", openTabs);
             if (entry.tabId) {
               try {
                 run("tab.rename", { id: entry.tabId, name: resolvedName });
@@ -5668,7 +5668,7 @@ export default class WorkbenchEditor extends View {
   finishTreeDeletion(context, { path, isDir }) {
     const root = context.cwd;
     const deletedKey = toFileKey(root, path);
-    const openTabs = shared("herdr-workbench.openTabs") ?? {};
+    const openTabs = shared("herdr-paperdock.openTabs") ?? {};
     let tabsChanged = false;
     for (const [key, entry] of Object.entries(openTabs)) {
       if (key !== deletedKey && !(isDir && pathIsWithin(key, deletedKey))) continue;
@@ -5680,7 +5680,7 @@ export default class WorkbenchEditor extends View {
         } catch {}
       }
     }
-    if (tabsChanged) setShared("herdr-workbench.openTabs", openTabs);
+    if (tabsChanged) setShared("herdr-paperdock.openTabs", openTabs);
     for (const { entry } of removeDeletedFileStates(fileTabStates, path, root)) {
       try {
         entry.code?.release();
@@ -5814,7 +5814,7 @@ export default class WorkbenchEditor extends View {
     if (this.closed) return;
     if (!this.sections.search) {
       this.sections.search = true;
-      setShared("herdr-workbench.sections", { ...this.sections });
+      setShared("herdr-paperdock.sections", { ...this.sections });
     }
     const attempt = () => {
       if (this.closed || !this.sections.search) return;
@@ -5836,7 +5836,7 @@ export default class WorkbenchEditor extends View {
     if (!this.sections || (name !== "explorer" && name !== "search")) return;
     this.sections[name] = !this.sections[name];
     if (name === "explorer" && !this.sections.explorer) this.clearDropTarget(cx);
-    setShared("herdr-workbench.sections", { ...this.sections });
+    setShared("herdr-paperdock.sections", { ...this.sections });
     cx.notify();
   }
 
@@ -6107,7 +6107,7 @@ export default class WorkbenchEditor extends View {
   isFileDirtyInEditor(file) {
     const key = toFileKey(this.root, file);
     if (otherEdits(this.on, this.root, file)) return true;
-    for (const editor of liveWorkbenchEditors) {
+    for (const editor of livePaperDockEditors) {
       if (editor.fileKey === key && editor.on === this.on && (editor.dirty || editor.saving)) return true;
     }
     return isDirtyFileState({
@@ -7092,12 +7092,12 @@ export default class WorkbenchEditor extends View {
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_mouse_down("right", (_e, cx) => cx.stop_propagation())
           .when(!menu.dir, (el) =>
-            el.child(item("files-menu-open", tr("Open to the right"), "mods/herdr-workbench/split-right.svg", cx => this.openFileTab(menu.path, cx)))
-              .child(item("files-menu-independent", tr("Open in new tab"), "mods/herdr-workbench/file.svg", cx => this.openFileTab(menu.path, cx, { independent: true, permanent: true })))
-              .child(item("files-menu-down", tr("Open below"), "mods/herdr-workbench/split-down.svg", cx => this.openFileTab(menu.path, cx, { direction: "down" })))
-              .child(item("files-menu-pin", tr("Pin to the right"), "mods/herdr-workbench/lock.svg", cx => this.openFileTab(menu.path, cx, { permanent: true })))
+            el.child(item("files-menu-open", tr("Open to the right"), "mods/herdr-paperdock/split-right.svg", cx => this.openFileTab(menu.path, cx)))
+              .child(item("files-menu-independent", tr("Open in new tab"), "mods/herdr-paperdock/file.svg", cx => this.openFileTab(menu.path, cx, { independent: true, permanent: true })))
+              .child(item("files-menu-down", tr("Open below"), "mods/herdr-paperdock/split-down.svg", cx => this.openFileTab(menu.path, cx, { direction: "down" })))
+              .child(item("files-menu-pin", tr("Pin to the right"), "mods/herdr-paperdock/lock.svg", cx => this.openFileTab(menu.path, cx, { permanent: true })))
               .when(!this.on && /\.(pdf|docx?|pptx?|xlsx?|xlsm|csv|tsv|txt|md|png|jpe?g|gif|bmp|webp|svg)$/i.test(menu.path), row =>
-                row.child(item("files-menu-system", tr("Open in default app"), "mods/herdr-workbench/eye.svg", cx => {
+                row.child(item("files-menu-system", tr("Open in default app"), "mods/herdr-paperdock/eye.svg", cx => {
                   const file = resolveAbsolutePath(this.root, menu.path).replaceAll("/", "\\");
                   cx.spawn(async () => {
                     const r = await exec(python,
@@ -7107,18 +7107,18 @@ export default class WorkbenchEditor extends View {
                 })))
           )
           .when(!menu.dir && hasEmptySplit, (el) =>
-            el.child(item("files-menu-open-pane", tr("Place in empty pane"), "mods/herdr-workbench/file.svg", (cx) => this.openFileTab(menu.path, cx, { permanent: true, native: true })))
+            el.child(item("files-menu-open-pane", tr("Place in empty pane"), "mods/herdr-paperdock/file.svg", (cx) => this.openFileTab(menu.path, cx, { permanent: true, native: true })))
           )
-          .child(item("files-menu-copy", tr("Copy path"), "mods/herdr-workbench/copy.svg", (cx) => this.copyPathToClipboard(menu.path, menu.dir, cx)))
+          .child(item("files-menu-copy", tr("Copy path"), "mods/herdr-paperdock/copy.svg", (cx) => this.copyPathToClipboard(menu.path, menu.dir, cx)))
           .when(!this.on, (el) => el.child(
-            item("files-menu-finder", fileManagerFor(window()?.platform).label, "mods/herdr-workbench/folder-open.svg", () => this.openInFileManager(menu.path, menu.dir))
+            item("files-menu-finder", fileManagerFor(window()?.platform).label, "mods/herdr-paperdock/folder-open.svg", () => this.openInFileManager(menu.path, menu.dir))
           ))
           .when(canAddToChat, (el) => el.child(
-            item("files-menu-chat-context", tr("Add to chat context"), "mods/herdr-workbench/file.svg", (cx) => this.addFileToChat(menu.path, cx))
+            item("files-menu-chat-context", tr("Add to chat context"), "mods/herdr-paperdock/file.svg", (cx) => this.addFileToChat(menu.path, cx))
           ))
-          .child(item("files-menu-rename", tr("Rename"), "mods/herdr-workbench/rename.svg", (cx) => this.openRenameDialog(menu.path, menu.dir, cx)))
+          .child(item("files-menu-rename", tr("Rename"), "mods/herdr-paperdock/rename.svg", (cx) => this.openRenameDialog(menu.path, menu.dir, cx)))
           .child(
-            item("files-menu-delete", deleteLabel, "mods/herdr-workbench/trash.svg", (cx) => this.openDeleteDialog(menu.path, menu.dir, cx), {
+            item("files-menu-delete", deleteLabel, "mods/herdr-paperdock/trash.svg", (cx) => this.openDeleteDialog(menu.path, menu.dir, cx), {
               danger: true,
             })
           )
@@ -7275,18 +7275,18 @@ export default class WorkbenchEditor extends View {
   retargetMovedEntry(context, { path: source, destination, isDir }) {
     const { cwd: root, on } = context;
     const remap = (path) => pathIsWithin(path, source) ? destination + path.slice(source.length) : path;
-    for (const editor of liveWorkbenchEditors) {
+    for (const editor of livePaperDockEditors) {
       if (editor.root !== root || editor.on !== on) continue;
       const path = editor.pendingTreeMove ?? editor.file;
       const next = remap(path);
       if (next !== path) editor.pendingTreeMove = next;
     }
 
-    const active = shared("herdr-workbench.activeFile");
+    const active = shared("herdr-paperdock.activeFile");
     if (active?.root === root && active.file && pathIsWithin(active.file, source)) {
-      setShared("herdr-workbench.activeFile", { ...active, file: remap(active.file) });
+      setShared("herdr-paperdock.activeFile", { ...active, file: remap(active.file) });
     }
-    const openTabs = shared("herdr-workbench.openTabs") ?? {};
+    const openTabs = shared("herdr-paperdock.openTabs") ?? {};
     let tabsMoved = false;
     for (const [key, entry] of Object.entries(openTabs)) {
       if (!entry?.file || key !== toFileKey(root, entry.file) || !pathIsWithin(entry.file, source)) continue;
@@ -7301,7 +7301,7 @@ export default class WorkbenchEditor extends View {
       }
       tabsMoved = true;
     }
-    if (tabsMoved) setShared("herdr-workbench.openTabs", openTabs);
+    if (tabsMoved) setShared("herdr-paperdock.openTabs", openTabs);
     remapRenamedFileStates(fileTabStates, source, destination, root);
     const oldKey = toFileKey(root, source);
     const newKey = toFileKey(root, destination);
@@ -7336,7 +7336,7 @@ export default class WorkbenchEditor extends View {
       notify({ title: "Can't copy files into a remote workspace", level: "warning" });
       return;
     }
-    if (move && [...liveWorkbenchEditors].some((editor) =>
+    if (move && [...livePaperDockEditors].some((editor) =>
       editor.root === cwd && editor.on === on && editor.saving &&
       pathIsWithin(editor.pendingTreeMove ?? editor.file, move.path)
     )) {
@@ -7464,7 +7464,7 @@ export default class WorkbenchEditor extends View {
           })
           .child(
             entry.dir
-              ? svg(`mods/herdr-workbench/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim)
+              ? svg(`mods/herdr-paperdock/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim)
               : div().w(12).flex_none()
           )
           .child(image(entry.dir ? FOLDER_ICON_PATH : fileIconPath(entry.name, isLightColor(t.background))).size(14).flex_none())
@@ -7497,7 +7497,7 @@ export default class WorkbenchEditor extends View {
                       cx.stop_propagation();
                       this.copyPathToClipboard(path, entry.dir, cx);
                     })
-                    .child(svg("mods/herdr-workbench/copy.svg").size(12))
+                    .child(svg("mods/herdr-paperdock/copy.svg").size(12))
                 )
               )
           )
@@ -7522,16 +7522,16 @@ export default class WorkbenchEditor extends View {
    * @param {import("gpui-kit").ViewContext} cx
    * @returns {import("gpui-kit").Element}
    */
-  renderWorkbenchFilesPane(cx) {
+  renderPaperDockFilesPane(cx) {
     this.syncActiveFileSelection(cx, false);
     const t = theme();
     const picker = props()?.fileGroupPicker === true;
     const activeTabs = (spaces() || []).find((s) => s.active)?.tabs ?? [];
     const editorTabIds = new Set(
-      (panes() || []).filter((pane) => pane.mod === "herdr-workbench").map((pane) => pane.tab)
+      (panes() || []).filter((pane) => pane.mod === "herdr-paperdock").map((pane) => pane.tab)
     );
     this.previewFiles = new Set(
-      collectPreviewTabs(shared("herdr-workbench.openTabs"), activeTabs, this.root, null, { editorTabIds })
+      collectPreviewTabs(shared("herdr-paperdock.openTabs"), activeTabs, this.root, null, { editorTabIds })
         .map((preview) => preview.entry?.file)
         .filter((file) => typeof file === "string" && file.length > 0)
     );
@@ -7550,8 +7550,8 @@ export default class WorkbenchEditor extends View {
       .text_color(t.foreground)
       .text_size(13)
       .track_focus(this.filesFocusHandle)
-      .key_context("WorkbenchFilesPane")
-      .on_action("herdr-workbench.search", (_event, cx) => this.focusSearch(cx))
+      .key_context("PaperDockFilesPane")
+      .on_action("herdr-paperdock.search", (_event, cx) => this.focusSearch(cx))
       .when(!picker, (element) => element.on_mouse_down("right", (event, cx) => this.openRowContextMenu(event, cx)))
       .on_key_down((event, cx) => this.handleFilesKeyDown(event, cx))
       .on_key_up((event) => {
@@ -7592,7 +7592,7 @@ export default class WorkbenchEditor extends View {
                   cx.stop_propagation();
                   this.openInFileManager("", true);
                 })
-                .child(svg("mods/herdr-workbench/folder-open.svg").size(12))
+                .child(svg("mods/herdr-paperdock/folder-open.svg").size(12))
             ))
             .child(
               h_flex()
@@ -7611,7 +7611,7 @@ export default class WorkbenchEditor extends View {
                   cx.stop_propagation();
                   this.focusSearch(cx);
                 })
-                .child(svg("mods/herdr-workbench/search.svg").size(12))
+                .child(svg("mods/herdr-paperdock/search.svg").size(12))
             ),
         })
       )
@@ -7668,6 +7668,6 @@ export default class WorkbenchEditor extends View {
       this.overlay.wake(cx);
       return this.renderFileTab(cx);
     }
-    return this.renderWorkbenchFilesPane(cx);
+    return this.renderPaperDockFilesPane(cx);
   }
 }

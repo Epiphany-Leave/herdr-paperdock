@@ -3,7 +3,7 @@ import { appHome, exec, window } from "herdr";
 import { popplerTool } from './reader-tools.js';
 import { imageHeaderSize } from "./file-logic.js";
 
-const PDF_CACHE = "cache/herdr-workbench";
+const PDF_CACHE = "cache/herdr-paperdock";
 const MAX_PAGE_PIXELS = 2400;
 const RENDER_TIMEOUT_MS = 20_000;
 let nextPageImage = 0;

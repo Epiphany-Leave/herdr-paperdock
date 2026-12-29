@@ -8,13 +8,13 @@ import PdfViewer, { readerViews } from "./reader.js";
 import { Dock, isDocument } from "./dock.js";
 
 import { EDITOR_SLOT, GROUP_ROOT, GroupTerminals, groupNode, openGroupFilePicker, TERMINAL_STACK } from "./group-terminals.js";
-const REQUESTS = "herdr-workbench.groupRequests";
+const REQUESTS = "herdr-paperdock.groupRequests";
 let nextTabId = 0;
 
 /** Find the configured file group and respect an ancestor's visibility. */
 function isGroupVisible(node) {
   if (!node || node.hidden) return false;
-  if (node.id === EDITOR_SLOT) return node.content?.mod === "herdr-workbench" && node.content.props?.group === true;
+  if (node.id === EDITOR_SLOT) return node.content?.mod === "herdr-paperdock" && node.content.props?.group === true;
   return (node.children ?? []).some(isGroupVisible);
 }
 
@@ -27,7 +27,7 @@ export function openInFileGroup(space, target) {
 }
 
 /** Owns the retained editor views and each space's active file. */
-export class WorkbenchEditorGroup {
+export class PaperDockEditorGroup {
   static byKey = new Map();
   constructor(Editor, editors, cx, dock = null, pane = null) {
     this.syncTask = null;
@@ -39,7 +39,7 @@ export class WorkbenchEditorGroup {
     if (dock) {
       this.space = dock.tab;
       this.dock = new Dock(this, dock, pane, cx);
-      WorkbenchEditorGroup.byKey.set(dock.key, this.dock.group);
+      PaperDockEditorGroup.byKey.set(dock.key, this.dock.group);
       return;
     }
     this.tabScroll = ScrollHandle.new();
@@ -137,7 +137,7 @@ export class WorkbenchEditorGroup {
     if (existing) {
       if (request.permanent) existing.preview = false;
       if (request.find) {
-        setShared("herdr-workbench.groupFind", { ...shared("herdr-workbench.groupFind"), [existing.id]: request.find });
+        setShared("herdr-paperdock.groupFind", { ...shared("herdr-paperdock.groupFind"), [existing.id]: request.find });
       }
       group.selected = existing.id;
       return;
@@ -201,7 +201,7 @@ export class WorkbenchEditorGroup {
     this.probeTask?.cancel();
     this.refreshTask?.cancel();
     this.tabScroll?.release();
-    if (this.dock) WorkbenchEditorGroup.byKey.delete(this.dock.spec.key);
+    if (this.dock) PaperDockEditorGroup.byKey.delete(this.dock.spec.key);
     this.dock?.release();
     const pending = [];
     for (const group of this.groups.values()) {
@@ -224,7 +224,7 @@ export class WorkbenchEditorGroup {
     if (!tab || tab.terminal || tab.chat) return;
     const editor = this.editors.get(tab.id);
     const file = editor?.pendingTreeMove ?? editor?.file ?? tab.file;
-    setShared("herdr-workbench.activeFile", { root: tab.folder, file });
+    setShared("herdr-paperdock.activeFile", { root: tab.folder, file });
   }
 
   /** Schedule an immediate, deduplicated sync when a shared request arrives. */
@@ -255,7 +255,7 @@ export class WorkbenchEditorGroup {
         .child(div().id("hide-file-group").flex_none().p(5).cursor_pointer().tooltip("Hide file tab group")
           .hover((style) => style.bg(t.hover))
           .on_click(() => run("layout.hide", { id: groupNode(layout(), GROUP_ROOT) ? GROUP_ROOT : EDITOR_SLOT }))
-          .child(svg("mods/herdr-workbench/close.svg").size(12).text_color(t.muted))))
+          .child(svg("mods/herdr-paperdock/close.svg").size(12).text_color(t.muted))))
       .when(!active?.terminal && !active?.chat, (element) => element.child(div().flex_1().min_h(0).min_w(0).overflow_hidden()
         .child(active?.entity ?? div().p(12).text_size(13).text_color(t.muted).child("Use + to open a terminal, agent, or file."))));
   }
@@ -308,6 +308,6 @@ export class WorkbenchEditorGroup {
           this.publishSelection(group);
           cx.notify();
         })
-        .child(svg("mods/herdr-workbench/close.svg").size(10).text_color(t.dim))));
+        .child(svg("mods/herdr-paperdock/close.svg").size(10).text_color(t.dim))));
   }
 }

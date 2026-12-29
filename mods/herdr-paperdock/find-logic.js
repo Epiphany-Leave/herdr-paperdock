@@ -1278,7 +1278,7 @@ export function classifySearchResult(code, rowCount, stderr, regexMode = false) 
 export const PENDING_FIND_TTL_MS = 15000;
 
 /**
- * Whether a `shared("herdr-workbench.pendingFind")` record should be consumed by
+ * Whether a `shared("herdr-paperdock.pendingFind")` record should be consumed by
  * this file tab. Records are single-use and expire quickly so a stale one does
  * not re-open find in a later tab.
  *
