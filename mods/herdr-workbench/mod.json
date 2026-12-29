@@ -1,0 +1,39 @@
+{
+  "name": "herdr-workbench",
+  "version": "0.1.0-beta",
+  "title": "Herdr Workbench",
+  "description": "Files, drafts and native document previews beside your terminal. Windows.",
+  "place": "none",
+  "rightGroupChats": true,
+  "link_handlers": [
+    {
+      "kind": "file",
+      "pattern": "(?i)\\.(pdf|docx?|pptx?)$"
+    }
+  ],
+  "palette": [
+    {
+      "title": "Workbench: Files",
+      "command": "pane.split",
+      "args": {
+        "direction": "right",
+        "mod": "herdr-workbench"
+      },
+      "group": "Workbench",
+      "words": "files editor 文件 工作台"
+    },
+    {
+      "title": "Workbench: Open document",
+      "command": "tab.new",
+      "args": {
+        "name": "Workbench",
+        "mod": "herdr-workbench",
+        "props": {
+          "reader": true
+        }
+      },
+      "group": "Workbench",
+      "words": "pdf word ppt 文档"
+    }
+  ]
+}
