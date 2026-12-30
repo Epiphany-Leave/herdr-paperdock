@@ -2,6 +2,7 @@ import { settings } from 'herdr';
 import { machine } from './machine.js';
 
 const zh = {
+  "PDF and Word previews need PyMuPDF. Install it and run setup.py upgrade.": "PDF 和 Word 预览需要 PyMuPDF。安装后请运行 setup.py upgrade。",
   "Cite": "引用",
   "Slide": "幻灯片",
   "Page": "页码",
@@ -43,7 +44,6 @@ const zh = {
   "Empty presentation": "演示文稿没有幻灯片",
   "Search document": "搜索文档",
   "Searching…": "搜索中…",
-  "Extracting text. Search again shortly.": "正在提取文字，请稍后查找",
   "No results": "未找到",
   "Choose a PDF, Word or PowerPoint file": "请选择 PDF、Word 或 PowerPoint 文件",
   "Open document": "打开文档",

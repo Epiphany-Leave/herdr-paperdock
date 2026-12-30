@@ -39,12 +39,18 @@ export function routeDock(request, direction = 'right') {
 }
 
 export class Dock {
-  constructor(owner, spec, pane, cx) {
+  constructor(owner, spec, pane) {
     this.owner = owner;
     this.spec = spec;
     this.pane = pane;
     this.group = owner.group(spec.tab);
-    this.schedule(cx);
+  }
+
+  // The host may construct a second, unmounted pane while splitting. Only a
+  // measured dock may consume Explorer requests or own retained file views.
+  mount(cx) {
+    if (this.closed || this.refreshTask) return;
+    const { spec, owner } = this;
     this.refreshTask = cx.timer.every(1000, c => {
       if (this.closed || focused()?.tab !== spec.tab) return;
       if (!this.started || shared(KEY)?.[spec.key]?.queue?.length) this.consume(c);
@@ -55,10 +61,11 @@ export class Dock {
       }).join('|');
       if (state !== this.state) { this.state = state; c.notify(); }
     });
+    this.schedule(cx);
   }
 
   schedule(cx) {
-    if (this.scheduled || this.closed) return;
+    if (this.scheduled || this.closed || !this.refreshTask) return;
     this.scheduled = cx.timer.after(0, cx => {
       this.scheduled = null;
       if (!this.closed) this.consume(cx);
@@ -81,7 +88,13 @@ export class Dock {
     setShared(KEY, docks);
     const last = this.group.tabs.find(t => t.id === this.group.selected);
     if (last?.reader) remember(last.reader);
-    for (const request of requests) this.owner.open({ ...request, space: tab }, cx);
+    const replaceable = request => !request.permanent && !request.find &&
+      !this.group.tabs.some(t => this.owner.matches(t, request));
+    for (let i = 0; i < requests.length; i++) {
+      const request = requests[i];
+      if (i + 1 < requests.length && replaceable(request) && replaceable(requests[i + 1])) continue;
+      this.owner.open({ ...request, space: tab }, cx);
+    }
     this.owner.publishSelection(this.group);
     cx.notify();
   }
@@ -120,6 +133,7 @@ export class Dock {
   release() {
     this.closed = true;
     this.scheduled?.cancel();
+    if (!this.refreshTask) return;
     this.refreshTask.cancel();
     const docks = { ...shared(KEY) };
     if (docks[this.spec.key]?.token === this.spec.token) {
@@ -136,7 +150,8 @@ export class Dock {
     const button = (id, text, tip, action) => div().id(id).flex_none().px(6).py(4).rounded(4)
       .text_size(12).text_color(t.muted).cursor_pointer().tooltip(tip).hover(s => s.bg(t.hover))
       .on_click((_e, cx) => { cx.stop_propagation(); action(); cx.notify(); }).child(text);
-    return v_flex().size_full().min_w(0).min_h(0).bg(t.background)
+    return v_flex().id('paperdock-reading-group').size_full().min_w(0).min_h(0).bg(t.background)
+      .on_size_change((size, c) => { if (size.width > 0 && size.height > 0) this.mount(c); })
       .child(h_flex().h(36).flex_none().px(5).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
         .child(h_flex().id('reading-tabs').flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar()
           .children(group.tabs.map(tab => this.owner.renderTab(group, tab, t))))

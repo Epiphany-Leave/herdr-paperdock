@@ -23,7 +23,7 @@ import { PdfPreview } from "./pdf-preview.js";
 import { fileDropCommand, pathIsWithin, treeMoveDestination } from "./file-drop.js";
 import { pruneTreeSelection, treeDeletionTargets, treeSelectionRange } from "./tree-selection.js";
 import { v_flex, h_flex, Editor, EditorState, Input, InputState, Scrollbar } from "gpui-base";
-import { readFile as readBinaryFile, writeFile as writeBinaryFile } from "fs/promises";
+import { mkdir, unlink, readFile as readBinaryFile, writeFile as writeBinaryFile } from "fs/promises";
 import { keepDraft, clearDraft, publishDirty, otherEdits, recover, draftBar } from "./drafts.js";
 import {
   spaces,
@@ -54,6 +54,7 @@ function exec(command, args, options) {
     if (command === "sh") command = shell;
     if (command === "git") command = `${gitTools}/../../cmd/git.exe`;
     if (command === "rg") command = ripgrep;
+    if (command === "grep") command = `${gitTools}/grep.exe`;
   }
   return hostExec(command, args, options);
 }
@@ -437,7 +438,9 @@ async function fileByteSize(fullPath, on) {
 
   if (!on && window()?.platform === "windows") {
     const result = await exec(`${gitTools}/stat.exe`, ["-c", "%s", "--", fullPath], { on }).catch(() => null);
-    return result?.code === 0 ? parse(result.stdout) : null;
+    if (result?.code === 0) return parse(result.stdout);
+    const size = await exec(python, ["-I", "-S", "-c", "import os,sys;print(os.path.getsize(sys.argv[1]))", fullPath]);
+    return size.code === 0 ? parse(size.stdout) : null;
   }
   const result = await exec("sh", ["-c", 'wc -c < "$1"', "size", fullPath], { on }).catch(() => null);
   if (result && result.code === 0) return parse(result.stdout);
@@ -591,6 +594,7 @@ sys.stdout.buffer.write(base64.b64encode(out.getbuffer()))
 
 // Retained group tabs have their own live editor state and never share native editor handles.
 const groupEditorViews = new Map();
+const picturePositions = new Map();
 
 export default class PaperDockEditor extends View {
   /**
@@ -674,7 +678,6 @@ export default class PaperDockEditor extends View {
         mdScrollY: this.mdScrollY,
         pictureScrollX: this.pictureScrollX,
         pictureScrollY: this.pictureScrollY,
-        imageSrc: this.imageSrc,
         pictureViewport: this.pictureViewport,
         tabViewport: this.tabViewport,
         lastAccess: Date.now(),
@@ -711,6 +714,12 @@ export default class PaperDockEditor extends View {
   }
 
   stopBackground() {
+    if (this.groupTab && this.imageSrc && this.fileKey) {
+      picturePositions.delete(this.fileKey);
+      picturePositions.set(this.fileKey, { zoom: this.imageZoom, x: this.pictureScrollX, y: this.pictureScrollY });
+      if (picturePositions.size > 128) picturePositions.delete(picturePositions.keys().next().value);
+    }
+    if (this.imageSrc) unlink(`${appHome()}/${this.imageSrc}`).catch(() => {});
     this.watchToken?.watch?.cancel();
     this.watchToken = null;
     this.overlay?.stop();
@@ -791,10 +800,11 @@ export default class PaperDockEditor extends View {
     this.sheetScrollY = cached?.sheetScrollY ?? 0;
     if (this.isXlsx || this.isPdf) this.isBinary = true;
     if (this.isPdf) this.pdfPreview = new PdfPreview(cached?.pdfPage);
-    this.imageSrc = cached?.imageSrc ?? null;
+    this.imageSrc = null;
     this.imageLoading = false;
     this.imageSize = cached?.imageSize ?? null;
-    const initialZoom = typeof p.zoom === "number" ? p.zoom : (cached?.imageZoom ?? 1);
+    const picture = this.groupTab && (this.isImage || this.isSvg) ? picturePositions.get(this.fileKey) : null;
+    const initialZoom = typeof p.zoom === "number" ? p.zoom : (picture?.zoom ?? cached?.imageZoom ?? 1);
     this.imageZoom = normalizeImageZoom(initialZoom);
     this.pictureViewport = cached?.pictureViewport ?? null;
     this.tabViewport = cached?.tabViewport ?? null;
@@ -805,8 +815,8 @@ export default class PaperDockEditor extends View {
     this.editorInputs = cached?.editorInputs ?? null;
     const initialScrollY = typeof p.scrollY === "number" ? p.scrollY : (cached?.mdScrollY ?? 0);
     this.mdScrollY = initialScrollY;
-    this.pictureScrollX = cached?.pictureScrollX ?? 0;
-    this.pictureScrollY = cached?.pictureScrollY ?? 0;
+    this.pictureScrollX = picture?.x ?? cached?.pictureScrollX ?? 0;
+    this.pictureScrollY = picture?.y ?? cached?.pictureScrollY ?? 0;
     this.watched = null;
     this.watchToken = null;
     this.focusHandle = cx.focus_handle();
@@ -958,7 +968,6 @@ export default class PaperDockEditor extends View {
       imageZoom: this.imageZoom,
       pdfPage: this.pdfPreview?.page ?? existing.pdfPage,
       imageSize: this.imageSize,
-      imageSrc: this.imageSrc ?? existing.imageSrc,
       pictureViewport: this.pictureViewport ?? existing.pictureViewport,
       tabViewport: this.tabViewport ?? existing.tabViewport,
       spreadsheet: this.spreadsheet ?? null,
@@ -997,11 +1006,6 @@ export default class PaperDockEditor extends View {
     const evicted = pruneFileTabStates(fileTabStates, MAX_CACHED_FILE_STATES, this.fileKey);
     for (const { entry } of evicted) {
       entry.code?.release();
-      if (entry?.imageSrc) {
-        const name = entry.imageSrc.slice(entry.imageSrc.lastIndexOf("/") + 1);
-        const prefix = name.replace(/-\d+\.[^.]+$/, "");
-        exec("sh", ["-c", 'rm -f "$1/$2"-*', "rm", `${appHome()}/cache/herdr-paperdock`, prefix]).catch(() => null);
-      }
     }
   }
 
@@ -2744,102 +2748,74 @@ export default class PaperDockEditor extends View {
     const file = this.file;
     const src = this.root ? `${this.root}/${file}` : file;
     const ext = splitPathInfo(file).ext;
-    const safe = src.replace(/[^A-Za-z0-9._-]+/g, "_").slice(-120);
-    const rel = `cache/herdr-paperdock/${safe}-${Date.now()}.${ext}`;
-    const home = appHome();
-    const dir = `${home}/cache/herdr-paperdock`;
-    // Copy, then drop every older copy of this same image.
-    const script = 'mkdir -p "$1" && cp -f "$4" "$3" && for old in "$1/$2"-*; do [ "$old" = "$3" ] || rm -f "$old"; done';
-    this.imageLoading = true;
-    cx.spawn(async (cx) => {
-      const [r, bytes] = await Promise.all([
-        exec("sh", ["-c", script, "copy", dir, safe, `${home}/${rel}`, src]).catch(() => null),
-        readBinaryFile(src).catch(() => null),
-      ]);
-      if (this.closed || file !== this.file || this.pendingTreeMove) return;
-      // ICO: cache the largest PNG entry as a standalone `.png`, so the icon
-      // shows like its PNG twin instead of as a blank container. The copied
-      // `.ico` is dropped with the older copies below.
-      const icoPng = ext === "ico" && bytes ? extractIcoPng(bytes) : null;
-      if (icoPng) {
-        const pngRel = `cache/herdr-paperdock/${safe}-${Date.now()}.png`;
-        const pngPath = `${home}/${pngRel}`;
-        let ok = false;
-        try {
-          await exec("sh", ["-c", 'mkdir -p "$1"', "cache", dir]);
-          await writeBinaryFile(pngPath, icoPng.bytes);
-          ok = true;
-        } catch {
-          ok = false;
-        }
-        if (ok) {
-          await exec("sh", ["-c", 'for old in "$1/$2"-*; do [ "$old" = "$3" ] || rm -f "$old"; done', "clean", dir, safe, pngPath]).catch(() => null);
-        }
-        if (this.closed || file !== this.file || this.pendingTreeMove) return;
-        this.imageLoading = false;
-        this.imageSize = ok ? { width: icoPng.width, height: icoPng.height } : null;
-        this.imageSrc = ok ? pngRel : null;
-        this.fileError = ok ? null : "Could not load this image.";
-        cx.notify();
-        return;
-      }
-      this.imageLoading = false;
-      if (r?.code === 0) {
-        this.imageSize = bytes ? imageHeaderSize(bytes) : null;
-        this.imageSrc = rel;
-        this.fileError = null;
-      } else {
-        this.imageSize = null;
-        this.imageSrc = null;
-        this.fileError = "Could not load this image.";
-      }
-      cx.notify();
-    });
+    this.cachePicture(cx, src, ext, null);
   }
 
-  /**
-   * Writes an enlarged copy of the SVG source to the cache and points the
-   * preview at it. The host rasterizes SVG at the root width/height, so the
-   * copy is scaled up to keep small icon view boxes crisp.
-   *
-   * @param {import("gpui-kit").ViewContext} cx
-   */
   loadSvgImage(cx) {
-    const sourceText = this.code ? this.code.value() : this.rawText;
-    if (typeof sourceText !== "string") return;
+    const text = this.code ? this.code.value() : this.rawText;
+    if (typeof text !== "string") return;
     const src = this.root ? `${this.root}/${this.file}` : this.file;
-    const safe = src.replace(/[^A-Za-z0-9._-]+/g, "_").slice(-120);
-    const rel = `cache/herdr-paperdock/${safe}-${Date.now()}.svg`;
-    const home = appHome();
-    const dir = `${home}/cache/herdr-paperdock`;
-    const fullPath = `${home}/${rel}`;
-    const prepared = this.isTruncated ? null : prepareSvgPreviewInfo(sourceText);
-    this.imageLoading = true;
-    cx.spawn(async (cx) => {
-      let ok = false;
-      try {
-        await exec("sh", ["-c", 'mkdir -p "$1"', "cache", dir]);
-        if (prepared === null) {
-          // Unrecognized or truncated source: let the host render the original.
-          const r = await exec("sh", ["-c", 'cp -f "$1" "$2"', "copy", src, fullPath]);
-          ok = r.code === 0;
-        } else {
-          await writeTextFile(fullPath, prepared.text, null);
-          ok = true;
-        }
-        // Drop every older copy of this same SVG.
-        await exec("sh", ["-c", 'for old in "$1/$2"-*; do [ "$old" = "$3" ] || rm -f "$old"; done', "clean", dir, safe, fullPath]).catch(() => null);
-      } catch {
-        ok = false;
-      }
-      if (this.closed) return;
-      this.imageLoading = false;
-      this.imageSize = ok && prepared ? { width: prepared.width, height: prepared.height } : null;
-      this.imageSrc = ok ? rel : null;
-      cx.notify();
-    });
+    this.cachePicture(cx, src, "svg", this.isTruncated ? null : prepareSvgPreviewInfo(text));
   }
 
+  // Each view owns its copy. A late read must not remove another tab's image.
+  cachePicture(cx, src, ext, prepared) {
+    const token = this.imageRequest = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const file = this.file;
+    const stale = () => this.closed || this.imageRequest !== token || file !== this.file || this.pendingTreeMove;
+    this.imageLoading = true;
+    cx.spawn(async c => {
+      let path;
+      try {
+        let rel = `cache/herdr-paperdock/${token}.${ext}`;
+        path = `${appHome()}/${rel}`;
+        await mkdir(`${appHome()}/cache/herdr-paperdock`, { recursive: true });
+        if (stale()) return;
+        let bytes, copied = false;
+        if (!prepared) {
+          try {
+            bytes = await readBinaryFile(src);
+          } catch (error) {
+            if (stale()) return;
+            if (window()?.platform !== "windows" || !/outside every granted read root/.test(String(error))) throw error;
+            // Herdr's binary API is home-scoped. Stage only the selected local
+            // image, without granting the Mod persistent access to another drive.
+            const result = await exec(python, ["-I", "-S", "-c",
+              "import shutil,sys; shutil.copyfile(sys.argv[1], sys.argv[2])", src, path], { timeout: 30000 });
+            if (result.code !== 0) throw new Error(result.stderr.trim() || "Could not copy image.");
+            if (stale()) return;
+            bytes = await readBinaryFile(path);
+            copied = true;
+          }
+        }
+        if (stale()) return;
+        const ico = ext === "ico" && extractIcoPng(bytes);
+        const size = prepared || ico || imageHeaderSize(bytes);
+        if (ico) {
+          if (copied) await unlink(path);
+          rel = `cache/herdr-paperdock/${token}.png`;
+          path = `${appHome()}/${rel}`;
+        }
+        if (!copied || ico) await writeBinaryFile(path, prepared ? prepared.text : ico ? ico.bytes : bytes);
+        if (stale()) return;
+        if (this.imageSrc) unlink(`${appHome()}/${this.imageSrc}`).catch(() => {});
+        this.imageSize = size ? { width: size.width, height: size.height } : null;
+        this.imageSrc = rel;
+        path = null;
+        if (!this.isSvg) this.fileError = null;
+      } catch (error) {
+        if (!stale()) {
+          if (this.imageSrc) unlink(`${appHome()}/${this.imageSrc}`).catch(() => {});
+          this.imageSrc = this.imageSize = null;
+          // SVG source editing must remain available if only the preview failed.
+          if (!this.isSvg) this.fileError = String(error);
+        }
+      } finally {
+        if (path) await unlink(path).catch(() => {});
+        if (!stale()) { this.imageLoading = false; c.notify(); }
+      }
+    });
+  }
   /**
    * Reads an XLSX/XLSM workbook from disk and builds its table preview.
    * The host reads binaries from this machine only, so remote workbooks show

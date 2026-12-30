@@ -38,8 +38,7 @@ export class PaperDockEditorGroup {
     this.latestEditState = "";
     if (dock) {
       this.space = dock.tab;
-      this.dock = new Dock(this, dock, pane, cx);
-      PaperDockEditorGroup.byKey.set(dock.key, this.dock.group);
+      this.dock = new Dock(this, dock, pane);
       return;
     }
     this.tabScroll = ScrollHandle.new();
@@ -153,6 +152,9 @@ export class PaperDockEditorGroup {
       // GPUI initializes a retained child on first display, not necessarily at cx.new().
       Object.defineProperty(tab, "reader", { get: () => readerViews.get(tab.id) });
     } else {
+      // Only a mounted dock consumes requests. A constructor-only split must
+      // never replace the group used by retained editors' visibility checks.
+      if (this.dock) PaperDockEditorGroup.byKey.set(this.dock.spec.key, group);
       tab.entity = cx.new(this.Editor, {
         folder: tab.folder, file: tab.file, on: tab.on, find: tab.find, groupTab: tab.id,
         dockKey: this.dock?.spec.key,
@@ -201,7 +203,9 @@ export class PaperDockEditorGroup {
     this.probeTask?.cancel();
     this.refreshTask?.cancel();
     this.tabScroll?.release();
-    if (this.dock) PaperDockEditorGroup.byKey.delete(this.dock.spec.key);
+    if (this.dock && PaperDockEditorGroup.byKey.get(this.dock.spec.key) === this.dock.group) {
+      PaperDockEditorGroup.byKey.delete(this.dock.spec.key);
+    }
     this.dock?.release();
     const pending = [];
     for (const group of this.groups.values()) {

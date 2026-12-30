@@ -43,26 +43,33 @@ def detect(options):
     rg = options.rg or program('rg.exe', [folder / 'rg.exe' for folder in candidates])
     info = program('pdfinfo.exe', [p for folder in candidates for p in sorted(folder.glob('poppler*/Library/bin/pdfinfo.exe'), reverse=True)])
     poppler = options.poppler or (info.parent if info else None)
-    checks = {'Herdr App': bool(host), 'Python 3.12+': sys.version_info >= (3, 12),
-              'Git for Windows': bool(root and all((root / p).is_file() for p in ('cmd/git.exe', 'bin/sh.exe', 'usr/bin/stat.exe', 'usr/bin/mkdir.exe', 'usr/bin/rm.exe', 'usr/bin/find.exe'))),
-              'ripgrep': bool(rg and rg.is_file()),
-              'Poppler': bool(poppler and all((poppler / (name + '.exe')).is_file() for name in ('pdfinfo', 'pdftoppm')))}
-    for module in ('pymupdf', 'PIL.Image', 'win32com.client', 'pythoncom'):
-        checks[module] = subprocess.run([sys.executable, '-I', '-B', '-c', f'import {module}'], capture_output=True).returncode == 0
-    optional = {name: checks.pop(name) for name in ('win32com.client', 'pythoncom')}
+    required = {'Herdr App': bool(host), 'Python 3.12+': sys.version_info >= (3, 12)}
+    optional = {'Git for Windows': bool(root and (root / 'cmd/git.exe').is_file()),
+                'ripgrep': bool(rg and rg.is_file()),
+                'Poppler': bool(poppler and all((poppler / (n + '.exe')).is_file() for n in ('pdfinfo', 'pdftoppm')))}
+    for module in ('pymupdf', 'win32com.client', 'pythoncom'):
+        optional[module] = subprocess.run([sys.executable, '-I', '-B', '-c', f'import {module}'], capture_output=True).returncode == 0
     for app in ('Word', 'PowerPoint'):
         optional[app] = registered(app + '.Application')
-    for name, available in optional.items():
-        print(f'{name}: {"OK" if available else "missing (optional for Office)"}')
-    automation = optional['win32com.client'] and optional['pythoncom']
-    for title, ok in checks.items():
+    for title, ok in required.items():
         print(f'{title}: {"OK" if ok else "MISSING"}')
-    if not all(checks.values()):
+    for title, ok in optional.items():
+        print(f'{title}: {"OK" if ok else "not detected (optional)"}')
+    if not all(required.values()):
         raise SystemExit('Missing requirements. See README.md; no changes made.')
+    automation = optional['win32com.client'] and optional['pythoncom']
+    pdf = optional['pymupdf']
+    word = automation and pdf and optional['Word']
+    slides = automation and optional['PowerPoint']
+    for kind, ready, needs in [('PDF', pdf, 'PyMuPDF'), ('Word', word, 'PyMuPDF + pywin32 + Word'),
+                               ('PowerPoint', slides, 'pywin32 + PowerPoint')]:
+        print(f'{kind} preview: ' + ('ready' if ready else f'needs {needs}'))
     language = options.lang or ('zh' if (locale.getlocale()[0] or '').lower().startswith(('zh', 'chinese')) else 'en')
-    return host, dict(python=Path(sys.executable).as_posix(), git=root.resolve().as_posix(),
-                      poppler=poppler.resolve().as_posix(), rg=rg.resolve().as_posix(), language=language,
-                      word=automation and optional['Word'], powerpoint=automation and optional['PowerPoint'])
+    return host, dict(python=Path(sys.executable).as_posix(), language=language,
+                      git=root.resolve().as_posix() if optional['Git for Windows'] else None,
+                      poppler=poppler.resolve().as_posix() if optional['Poppler'] else None,
+                      rg=rg.resolve().as_posix() if optional['ripgrep'] else None,
+                      pdf=pdf, word=word, powerpoint=slides)
 
 
 def fingerprint(directory):

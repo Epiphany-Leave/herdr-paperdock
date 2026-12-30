@@ -1,6 +1,6 @@
 {
   "name": "herdr-paperdock",
-  "version": "0.1.1-beta",
+  "version": "0.1.2-beta",
   "title": "PaperDock for Herdr",
   "description": "Files, drafts and native document previews beside your terminal. Windows.",
   "place": "none",

@@ -1,9 +1,9 @@
 import { tr } from './i18n.js';
-import { appHome, exec, shared, setShared, notify } from 'herdr';
-import { python, gitTools } from './reader-tools.js';
+import { appHome, exec, shared, setShared, notify, settings } from 'herdr';
+import { python } from './reader-tools.js';
 import { readFile, writeFile } from 'fs/promises';
 import { div, image } from 'gpui-kit';
-import { v_flex, ScrollHandle } from 'gpui-base';
+import { v_flex, h_flex } from 'gpui-base';
 
 const positions = 'herdr-paperdock.documents.positions';
 const helper = `${appHome()}/mods/herdr-paperdock/office.py`;
@@ -47,14 +47,12 @@ export function restore(view, file, page) {
   view.columns = view.slides ? 1 : p.spread != null ? (p.spread ? 2 : 1) : old?.columns ?? view.defaults.columns;
   view.viewMode = view.slides ? 'single' : p.viewMode ?? old?.viewMode ?? view.defaults.viewMode;
   view.matchTheme = !view.slides && view.defaults.matchTheme;
-  if (view.slides && !view.thumbs) view.thumbs = ScrollHandle.new();
 }
 
 // Word can spend seconds closing add-ins after the final PDF is already immutable.
 export async function loadWord(view, file, pdf, ver, cx) {
   const signal = pdf.replace(/\.pdf$/, '.ready');
-  const task = exec(python, ['-B', '-I', '-X', 'utf8', helper, file, pdf, 'word', '1', 'signal'],
-    { timeout: 120000 }).catch(e => ({ code: 1, stderr: String(e) }));
+  const task = view.session.run('office', [file, pdf, 'word', '1', 'signal'], 120000).catch(e => ({ code: 1, stderr: String(e) }));
   while (!view.closed && view.version === ver) {
     const result = await Promise.race([task, cx.sleep(125).then(() => null)]);
     if (result) {
@@ -75,19 +73,113 @@ export function openPowerPoint(file, cx) {
   });
 }
 
+// Prefer the edge that leaves more space for a fitted slide. Only mount the visible strip.
+export function strip(view) {
+  const zoom = Number(settings()?.zoom) || 1;
+  const w = view.size.width / zoom - 24, h = view.size.height / zoom - 58;
+  const aspect = view.aspect;
+  const sideW = Math.min(200, Math.max(100, Math.floor(w * .21)));
+  const belowH = Math.min(126, Math.max(74, Math.floor(h * .21)));
+  const bottom = Math.min(w, (h - belowH) / aspect) > Math.min(w - sideW, h / aspect);
+  const width = bottom ? Math.min(168, (belowH - 32) / aspect) : Math.min(sideW - 16, 144 / aspect);
+  const height = width * aspect;
+  const count = Math.max(1, Math.min(12, Math.floor(((bottom ? w : h) - 58) / (bottom ? width + 12 : height + 32))));
+  const start = Math.max(1, Math.min(view.totalPages - count + 1, view.page - Math.floor(count / 2)));
+  const pages = Array.from({ length: Math.min(count, view.totalPages) }, (_, i) => start + i);
+  return { bottom, width, height, pages, count, sideW: bottom ? 0 : sideW, belowH: bottom ? belowH : 0 };
+}
+
+function accept(view, deck, info, cx) {
+  if (!info.count) throw new Error(tr('Empty presentation'));
+  if (deck.key && info.key !== deck.key) throw new Error('Document changed. Reload the document.');
+  if (!deck.key) {
+    deck.key = info.key;
+    view.totalPages = info.count;
+    view.aspect = info.height / info.width;
+    view.page = Math.min(info.count, view.page);
+    view.loading = false;
+  }
+  for (const n of info.thumbs) deck.thumbs.add(n);
+  if (info.ready) { deck.ready.add(info.page); deck.completed = info.seq; }
+  if (info.page === view.page && (info.visible || info.ready)) deck.visible = info.page;
+  selectSlide(view, cx);
+  cx.notify();
+}
+
+async function pump(view, deck, cx) {
+  const session = view.session;
+  const args = [view.file, view.pdf, 'slides'];
+  while (!session.closed) {
+    let done = false, result, sent = deck.request.seq;
+    const task = session.run('office', [...args, JSON.stringify(deck.request), deck.key || ''], 600000)
+      .then(r => { result = r; done = true; }, e => { result = { code: 1, stderr: String(e) }; done = true; });
+    let last = '';
+    while (!done && !session.closed) {
+      if (sent !== deck.request.seq) {
+        const request = deck.request;
+        try {
+          await writeFile(`${session.dir}/wanted`, JSON.stringify(request));
+          sent = request.seq;
+          deck.writeFailures = 0;
+        } catch (error) {
+          if (session.closed) return;
+          // Windows may briefly deny replacement while the worker reads.
+          if (!/busy|sharing|access|os error 32/i.test(String(error)) || ++deck.writeFailures > 3) throw error;
+        }
+      }
+      const raw = await readFile(`${session.dir}/progress.json`, 'utf8').catch(() => null);
+      if (session.closed) return;
+      if (raw && raw !== last) {
+        last = raw;
+        const info = JSON.parse(raw);
+        if (info.seq >= deck.started) accept(view, deck, info, cx);
+      }
+      if (!done) await cx.sleep(!last || sent !== deck.completed ? 55 : 140);
+    }
+    await task;
+    if (session.closed) return;
+    if (result.code !== 0) throw new Error(result.stderr || tr('PowerPoint export failed'));
+    const final = JSON.parse(result.stdout);
+    accept(view, deck, final, cx);
+    deck.finished = final.seq;
+    if (deck.request.seq === final.seq) return;
+    deck.started = deck.request.seq;
+  }
+}
+
 export function selectSlide(view, cx) {
   const { page, deck } = view;
-  if (!deck || !view.totalPages) return;
-  if (view.showOutline) cx.timer.after(35, () => {
-    if (!view.closed && view.deck === deck && view.showOutline) view.thumbs.scroll_to_item(view.page - 1);
-  });
-  if (!deck.ready.has(page) && deck.visible !== page) {
-    if (deck.wanted !== page) {
-      deck.wanted = page;
-      writeFile(`${deck.dir}/wanted`, String(page)).catch(() => {});
+  if (!deck || view.closed || view.error) return;
+  if (deck.visible !== page) deck.visible = null;
+  const thumbs = view.showOutline && view.totalPages ? strip(view).pages : [];
+  const signature = `${page}:${thumbs.join(',')}`;
+  if (signature !== deck.signature) {
+    deck.signature = signature;
+    const missing = thumbs.filter(n => !deck.thumbs.has(n));
+    if (deck.running || !deck.ready.has(page) || missing.length) {
+      deck.request = { seq: ++deck.seq, page, thumbs: missing };
+      if (!deck.running) {
+        deck.running = true;
+        deck.started = deck.seq;
+        cx.spawn(async c => {
+          try {
+            await c.sleep(35);
+            if (view.closed || view.deck !== deck) return;
+            do {
+              await pump(view, deck, c);
+            } while (view.deck === deck && !view.closed && deck.finished !== deck.seq);
+          } catch (e) {
+            if (!view.closed && view.deck === deck) {
+              view.error = String(e.message ?? e);
+              view.loading = false;
+              c.notify();
+            }
+          } finally { deck.running = false; }
+        });
+      }
     }
-    return;
   }
+  if (!deck.ready.has(page) && deck.visible !== page) return;
   if (!view.pages.has(page)) {
     view.pages.clear();
     view.pages.set(page, { image: `${deck.rel}/slide-${page}.png` });
@@ -100,59 +192,36 @@ export function selectSlide(view, cx) {
       current.lines = JSON.parse(await readFile(`${deck.dir}/slide-${page}.json`, 'utf8'));
     } catch (e) {
       if (view.deck === deck && !view.closed) view.message = `${tr("Text layer unavailable")}: ${e}`;
-    } finally {
-      current.pending = false;
-    }
+    } finally { current.pending = false; }
     if (!view.closed && view.deck === deck) c.notify();
   });
 }
 
-export async function loadSlides(view, file, ver, cx) {
-  const dir = `${view.cacheAbs}/deck-${ver}`;
-  const deck = view.deck = { dir, rel: `${view.cacheRel}/deck-${ver}`, ready: new Set() };
-  const active = () => !view.closed && view.version === ver;
-  await exec(`${gitTools}/mkdir.exe`, ['-p', dir]);
-  if (!active()) return;
+export function loadSlides(view, cx) {
+  const { dir, rel } = view.session;
+  view.deck = { dir, rel, ready: new Set(), thumbs: new Set(), seq: 0, writeFailures: 0 };
   view.pdf = `${dir}/slides.json`;
-  let done = false, result;
-  const task = exec(python, ['-B', '-I', '-X', 'utf8', helper, file, view.pdf, 'slides', String(view.page)],
-    { timeout: 600000 }).then(r => { result = r; done = true; }, e => { result = { code: 1, stderr: String(e) }; done = true; });
-  let last = '';
-  while (active()) {
-    const final = done;
-    if (final && result.code !== 0) throw new Error(result.stderr || tr("PowerPoint export failed"));
-    let raw;
-    try { raw = await readFile(`${dir}/progress.json`, 'utf8'); }
-    catch (e) { if (final) throw e; }
-    if (!active()) return;
-    if (raw && raw !== last) {
-      last = raw;
-      const info = JSON.parse(raw);
-      view.totalPages = info.count;
-      if (!info.count) throw new Error(tr("Empty presentation"));
-      view.aspect = info.height / info.width;
-      view.page = Math.min(info.count, view.page);
-      view.loading = false;
-      deck.ready = new Set(info.ready);
-      deck.visible = info.visible;
-      selectSlide(view, cx);
-      cx.notify();
-    }
-    if (final) break;
-    await cx.sleep(last ? 180 : 75);
-  }
-  await task;
+  selectSlide(view, cx);
 }
 
-export function thumbnails(view, t) {
-  return v_flex().id('slide-thumbnails').w(220).h_full().flex_none().bg(t.chrome).p(7).gap(6)
-    .overflow_y_scroll().track_scroll(view.thumbs)
-    .children(Array.from({ length: view.totalPages }, (_, index) => {
-      const n = index + 1, height = Math.round(184 * view.aspect);
-      return v_flex().id(`thumb-${n}`).flex_none().p(5).gap(3).rounded(4).cursor_pointer()
-        .bg(n === view.page ? t.selected : t.chrome).hover(s => s.bg(t.hover))
-        .on_click((_e, cx) => { view.handle.focus(); view.goPage(n, cx); })
-        .child(view.deck?.ready.has(n) ? image(`${view.deck.rel}/slide-${n}-small.png`).w(184).h(height) : div().w(184).h(height).bg(t.surface))
-        .child(div().text_size(11).text_color(t.muted).child(String(n)));
-    }));
+export function thumbnails(view, t, layout) {
+  const { bottom, width, height, pages, count, sideW, belowH } = layout;
+  const jump = (delta, cx) => view.goPage(view.page + delta * count, cx);
+  const arrow = delta => div().id(`strip-${delta}`).cursor_pointer().px(5).text_color(t.dim)
+    .on_click((_, cx) => jump(delta, cx)).child(delta < 0 ? '‹' : '›');
+  return (bottom ? h_flex().h(belowH).w_full() : v_flex().w(sideW).h_full())
+    .id('slide-thumbnails').flex_none().bg(t.chrome).gap(4).items_center().justify_center().overflow_hidden()
+    .on_scroll_wheel((e, cx) => {
+      if (!e.delta.y || Date.now() - (view.stripWheel ?? 0) < 150) return;
+      view.stripWheel = Date.now();
+      jump(e.delta.y < 0 ? 1 : -1, cx);
+      cx.stop_propagation();
+    })
+    .when(count < view.totalPages, el => el.child(arrow(-1)))
+    .children(pages.map(n => v_flex().id(`thumb-${n}`).flex_none().p(4).gap(2).rounded(4).cursor_pointer()
+      .bg(n === view.page ? t.selected : t.chrome).hover(s => s.bg(t.hover))
+      .on_click((_e, cx) => { view.handle.focus(); view.goPage(n, cx); })
+      .child(view.deck?.thumbs.has(n) ? image(`${view.deck.rel}/slide-${n}-small.png`).w(width).h(height) : div().w(width).h(height).bg(t.surface))
+      .child(div().text_size(11).text_color(t.muted).child(String(n)))))
+    .when(count < view.totalPages, el => el.child(arrow(1)));
 }

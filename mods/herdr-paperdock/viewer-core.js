@@ -2,12 +2,13 @@ import { tr } from './i18n.js';
 import { machine } from './machine.js';
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Scrollbar, Input, InputState } from "gpui-base";
-import { unlink, writeFile } from "fs/promises";
-import { python, popplerTool, gitTools } from './reader-tools.js';
+import { unlink } from 'fs/promises';
+import { python } from './reader-tools.js';
+import { ReaderSession } from './reader-session.js';
 import { register } from './reader-tabs.js';
 import { touched } from './office-view.js';
 import { nearest, range } from "./selection.js";
-import { remember, restore, loadWord, loadSlides, selectSlide, thumbnails, openPowerPoint } from "./office-view.js";
+import { remember, restore, loadWord, loadSlides, selectSlide, strip, thumbnails, openPowerPoint } from "./office-view.js";
 import {
   appHome,
   checking,
@@ -28,10 +29,6 @@ const OUTLINE_WIDTH = 220;
 const TOOLBAR_HEIGHT = 34;
 const VIEWPORT_PAD = 16;
 const PAGE_GAP = 12;
-function pageTool(args, timeout) {
-  return exec(python,
-    ["-B", "-I", "-X", "utf8", `${appHome()}/mods/herdr-paperdock/pages.py`, ...args], { timeout });
-}
 
 function expandPath(path) {
   if (!path || typeof path !== "string") return null;
@@ -132,6 +129,7 @@ export default class PdfViewer extends View {
     this.searchIndex = -1;
     this.searchToken = 0;
     this.inflight = new Set();
+    this.renderId = 0;
     this.loading = false;
     this.error = null;
     this.localPdfs = [];
@@ -141,10 +139,6 @@ export default class PdfViewer extends View {
     this.defaults = { columns: this.columns, viewMode: this.viewMode, matchTheme: this.matchTheme,
       fitMode: this.fitMode, showOutline: this.showOutline };
     this.closed = false;
-
-    const runId = `pdf-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    this.cacheRel = `data/herdr-paperdock/sessions/${runId}`;
-    this.cacheAbs = `${appHome()}/${this.cacheRel}`.replaceAll("\\", "/");
 
     if (checking()) return;
     this.query = InputState.new({ value: "", placeholder: tr("Search document") });
@@ -176,36 +170,36 @@ export default class PdfViewer extends View {
     if (this.groupTab) readerViews.delete(this.groupTab);
     if (this.registration) register(this, null);
     this.scroll?.release();
-    this.thumbs?.release();
     this.closed = true;
     this.commands?.cancel();
     this.query?.release();
     this.watch?.cancel();
     this.watch = null;
     if (checking()) return;
-    await writeFile(`${this.cacheAbs}/owner.pid`, '0').catch(() => {});
-    await exec(`${gitTools}/rm.exe`, ["-rf", "--", this.cacheAbs]).catch(() => null);
+    await this.session?.close();
   }
 
   pageMetrics() {
+    const aspect = this.viewMode === "single" ? this.aspects?.get(this.page) ?? this.aspect : this.aspect;
     const appZoom = Number(settings()?.zoom) || 1;
-    const sidebarW = this.showOutline ? OUTLINE_WIDTH : 0;
-    const availW = Math.max(180, this.size.width / appZoom - sidebarW - VIEWPORT_PAD * 2);
-    const availH = Math.max(180, this.size.height / appZoom - TOOLBAR_HEIGHT - VIEWPORT_PAD * 2);
+    const rail = this.slides && this.showOutline ? strip(this) : null;
+    const sidebarW = rail ? rail.sideW : this.showOutline ? OUTLINE_WIDTH : 0;
+    const availW = Math.max(32, this.size.width / appZoom - sidebarW - VIEWPORT_PAD * 2);
+    const availH = Math.max(32, this.size.height / appZoom - (rail?.belowH ?? 0) - TOOLBAR_HEIGHT - VIEWPORT_PAD * 2);
     let baseW;
     let baseH;
     if (this.slides && this.fitMode === "window") {
-      baseW = Math.min(availW, availH / this.aspect);
-      baseH = baseW * this.aspect;
+      baseW = Math.min(availW, availH / aspect);
+      baseH = baseW * aspect;
     } else if (this.fitMode === "height") {
       baseH = availH;
-      baseW = baseH / this.aspect;
+      baseW = baseH / aspect;
     } else {
       baseW = (availW - (this.columns - 1) * PAGE_GAP) / this.columns;
-      baseH = baseW * this.aspect;
+      baseH = baseW * aspect;
     }
-    const pageW = Math.max(140, Math.round(baseW * this.zoom));
-    const pageH = Math.max(140, Math.round(baseH * this.zoom));
+    const pageW = Math.max(1, Math.round(baseW * this.zoom));
+    const pageH = Math.max(1, Math.round(baseH * this.zoom));
     const rowW = Math.max(Math.floor(availW), pageW*this.columns + (this.columns-1)*PAGE_GAP);
     return { appZoom, availW, availH, pageW, pageH, rowW };
   }
@@ -236,11 +230,12 @@ export default class PdfViewer extends View {
   rowIndex(page) { return Math.floor((page - 1) / this.columns); }
 
   resetPages() {
-    for (const page of this.pages.values()) if (page.abs) unlink(page.abs).catch(() => {});
-    if (this.deck) {
-      exec(`${gitTools}/rm.exe`, ["-rf", "--", this.deck.dir]).catch(() => {});
-      this.deck = null;
-    }
+    this.session?.close();
+    this.session = null;
+    this.aspects = new Map();
+    this.pdf = null;
+    this.deck = null;
+    this.inflight = new Set();
     this.pages.clear();
     this.selection = this.drag = null;
     this.searchToken++;
@@ -253,17 +248,19 @@ export default class PdfViewer extends View {
     const query = this.query.value().trim();
     if (!query || !this.pdf || this.loading) return;
     const token = ++this.searchToken;
+    const session = this.session;
     if (query !== this.lastQuery) {
       this.message = tr("Searching…");
       cx.notify();
       cx.spawn(async cx => {
         try {
-          if (this.slides && (!this.deck || this.deck.ready.size < this.totalPages)) {
-            this.message = tr("Extracting text. Search again shortly.");
-            cx.notify();
-            return;
-          }
-          const result = await pageTool([this.slides ? "slide-search" : "search", this.pdf, query], 60000);
+          await session.search;
+          if (session.closed || token !== this.searchToken) return;
+          const task = this.slides
+            ? session.run('office', [this.file, `${this.session.dir}/index.json`, 'search', query, this.deck.key], 120000)
+            : session.run('pages', ['search', this.pdf, query, session.dir], 60000);
+          session.search = task.catch(() => {});
+          const result = await task;
           if (this.closed || token !== this.searchToken) return;
           if (result.code !== 0) throw new Error(result.stderr);
           this.matches = JSON.parse(result.stdout);
@@ -293,7 +290,14 @@ export default class PdfViewer extends View {
     if (!dir) return;
     cx.spawn(async (cx) => {
       try {
-        const r = await exec(`${gitTools}/find.exe`, [dir.replaceAll("\\", "/"), "-maxdepth", "3", "-type", "f", "-iname", "*.pdf"], { timeout: 5000 });
+        const scan = `import os, sys
+for root, dirs, files in os.walk(sys.argv[1]):
+    if os.path.relpath(root, sys.argv[1]).count(os.sep) >= 1:
+        dirs.clear()
+    for name in files:
+        if name.lower().endswith('.pdf'):
+            print(os.path.join(root, name).replace(os.sep, '/'))`;
+        const r = await exec(python, ["-I", "-S", "-X", "utf8", "-c", scan, dir], { timeout: 5000 });
         if (this.closed) return;
         if (r.code === 0) {
           this.localPdfs = r.stdout
@@ -376,57 +380,48 @@ export default class PdfViewer extends View {
   loadDocument(file, ver, cx) {
     cx.spawn(async (cx) => {
       try {
-        await exec(`${gitTools}/mkdir.exe`, ["-p", this.cacheAbs]);
+        // Coalesce rapid Explorer replacements before starting any converter.
+        if (this.groupTab) await cx.sleep(65);
         if (this.closed || this.version !== ver) return;
-        this.officeKey = null;
+        if (!this.slides && machine.pdf === false) throw new Error(tr("PDF and Word previews need PyMuPDF. Install it and run setup.py upgrade."));
         if (this.slides && machine.powerpoint === false) throw new Error(tr("PowerPoint preview needs desktop PowerPoint and pywin32. Run setup.py upgrade after installation."));
         if (/\.docx?$/i.test(file) && machine.word === false) throw new Error(tr("Word preview needs desktop Word and pywin32. Run setup.py upgrade after installation."));
+        const session = this.session = new ReaderSession();
+        await session.ready;
+        if (session.closed) return;
+        this.officeKey = null;
         if (this.slides) {
-          await loadSlides(this, file, ver, cx);
+          loadSlides(this, cx);
           return;
         }
         let pdf = file;
         if (/\.docx?$/i.test(file)) {
-          pdf = `${this.cacheAbs}/office-${ver}.pdf`;
+          pdf = `${session.dir}/office.pdf`;
           const key = await loadWord(this, file, pdf, ver, cx);
-          if (this.closed || this.version !== ver) { await unlink(pdf).catch(() => {}); return; }
+          if (session.closed) return;
           this.officeKey = key;
         }
-        if (this.closed || this.version !== ver) return;
-        if (this.officeCopy) unlink(this.officeCopy).catch(() => {});
-        this.officeCopy = pdf !== file ? pdf : null;
         this.pdf = pdf;
-        const info = await exec(popplerTool('pdfinfo'), [pdf], { timeout: 10000 });
-        if (this.closed || this.file !== file || this.version !== ver) return;
-        if (info.code !== 0) {
-          this.error = info.stderr.trim() || "Could not read PDF metadata.";
-          this.loading = false;
-          cx.notify();
-          return;
-        }
-
-        const pagesMatch = info.stdout.match(/^Pages:\s+(\d+)/m);
-        const sizeMatch = info.stdout.match(/^Page size:\s+([\d.]+)\s+x\s+([\d.]+)/m);
-        const rotMatch = info.stdout.match(/^Page rot:\s+(\d+)/m);
-
-        this.totalPages = pagesMatch ? Math.max(1, parseInt(pagesMatch[1], 10)) : 1;
-        if (this.page > this.totalPages) this.page = this.totalPages;
-        this.visStart = this.page;
-        this.visEnd = Math.min(this.totalPages, this.page + 1);
-
-        if (sizeMatch) {
-          let w = parseFloat(sizeMatch[1]);
-          let h = parseFloat(sizeMatch[2]);
-          const rot = rotMatch ? parseInt(rotMatch[1], 10) % 360 : 0;
-          if (rot === 90 || rot === 270) [w, h] = [h, w];
-          if (w > 0 && h > 0) this.aspect = h / w;
-        }
-
+        const spec = this.themeSpec();
+        const dpi = this.dpiForMetrics();
+        const abs = `${session.dir}/first.png`;
+        const info = await session.run('pages', ['open', pdf, String(this.page), String(dpi * 12), abs, spec.sig], 30000);
+        if (session.closed) return;
+        if (info.code !== 0) throw new Error(info.stderr.trim() || tr("Cannot render page"));
+        const data = JSON.parse(info.stdout);
+        this.totalPages = data.count;
+        this.page = this.visStart = data.page;
+        this.visEnd = Math.min(data.count, data.page + 1);
+        this.aspect = data.aspect;
+        this.aspects.set(data.page, data.aspect);
+        this.outline = data.outline;
+        this.outlineLoading = false;
+        this.pages.set(data.page, { key: this.cacheKey(data.page, dpi, spec.sig), abs,
+          image: `${session.rel}/first.png`, lines: data.lines, aspect: data.aspect });
         this.loading = false;
         this.ignoreSyncUntil = Date.now() + 300;
         cx.notify();
         this.ensureVisibleWindow(cx);
-        this.loadOutline(file, ver, cx);
         if (this.viewMode === "continuous" && this.page > 1) {
           cx.timer.after(40, (cx) => {
             if (!this.closed && this.version === ver) {
@@ -445,30 +440,6 @@ export default class PdfViewer extends View {
     });
   }
 
-  loadOutline(file, ver, cx) {
-    this.outlineLoading = true;
-    cx.spawn(async (cx) => {
-      try {
-        const r = await pageTool(["outline", this.pdf], 10000);
-        if (this.closed || this.file !== file || this.version !== ver) return;
-        if (r.code === 0 && r.stdout.trim()) {
-          const parsed = JSON.parse(r.stdout);
-          this.outline = Array.isArray(parsed) ? parsed : [];
-        } else {
-          this.outline = [];
-        }
-      } catch {
-        if (this.closed || this.file !== file || this.version !== ver) return;
-        this.outline = [];
-      } finally {
-        if (!this.closed && this.file === file && this.version === ver) {
-          this.outlineLoading = false;
-          cx.notify();
-        }
-      }
-    });
-  }
-
   ensureVisibleWindow(cx, spec = this.themeSpec()) {
     if (!this.pdf || this.loading || this.closed || !this.totalPages || this.error) return;
     if (this.slides) return selectSlide(this, cx);
@@ -476,9 +447,18 @@ export default class PdfViewer extends View {
     const continuous = this.viewMode === "continuous";
     const from = Math.max(1, (continuous ? Math.min(this.visStart, first) : first) - 1);
     const metrics = this.pageMetrics();
-    const rows = continuous ? Math.max(1, Math.ceil(metrics.availH / (metrics.pageH + PAGE_GAP))) : 1;
-    const to = Math.min(this.totalPages, Math.max(first + this.columns * rows - 1,
-      continuous ? this.visEnd : first) + 1);
+    // A portrait first page can be followed by many short landscape rows.
+    // Extend the window as their real heights become available.
+    let last = first;
+    if (continuous) {
+      let remaining = metrics.availH;
+      while (last + this.columns <= this.totalPages) {
+        remaining -= this.rowHeight(last, metrics) + PAGE_GAP;
+        if (remaining <= 0) break;
+        last += this.columns;
+      }
+    }
+    const to = Math.min(this.totalPages, Math.max(last + this.columns - 1, continuous ? this.visEnd : first) + 1);
     this.windowStart = from;
     this.windowEnd = to;
     for (const [p, page] of this.pages) {
@@ -494,28 +474,29 @@ export default class PdfViewer extends View {
       const key = this.cacheKey(p, dpi, spec.sig);
       if (this.pages.get(p)?.key === key || this.inflight.has(key)) continue;
       this.inflight.add(key);
-      const ver = this.version, pdf = this.pdf;
-      const name = `p${p}-${dpi}-${ver}-${spec.sig}.png`;
-      const abs = `${this.cacheAbs}/${name}`;
+      const ver = this.version, pdf = this.pdf, session = this.session;
+      const name = `p${p}-${++this.renderId}.png`;
+      const abs = `${session.dir}/${name}`;
       cx.spawn(async cx => {
         let keep = false;
         try {
           const args = ["render", pdf, String(p), String(dpi*12), abs, spec.sig];
           if (this.officeKey) args.push(this.officeKey);
-          const r = await pageTool(args, 30000);
-          if (this.closed || ver !== this.version || p < this.windowStart || p > this.windowEnd) return;
+          const r = await session.run("pages", args, 30000);
+          if (session.closed || p < this.windowStart || p > this.windowEnd || dpi !== this.dpiForMetrics() || spec.sig !== this.themeSpec().sig) return;
           if (r.code !== 0) throw new Error(r.stderr.trim() || `${tr("Cannot render page")} ${p}`);
-          const lines = JSON.parse(r.stdout);
+          const { lines, aspect } = JSON.parse(r.stdout);
+          this.aspects.set(p, aspect);
           const prior = this.pages.get(p);
-          this.pages.set(p, { key, abs, image: `${this.cacheRel}/${name}`, lines });
+          this.pages.set(p, { key, abs, image: `${session.rel}/${name}`, lines, aspect });
           keep = true;
           if (prior && prior.abs !== abs) unlink(prior.abs).catch(() => {});
         } catch (e) {
           if (!this.closed && ver === this.version) this.error = String(e.message ?? e);
         } finally {
           if (!keep) await unlink(abs).catch(() => {});
-          this.inflight.delete(key);
-          if (!this.closed) { this.ensureVisibleWindow(cx); cx.notify(); }
+          if (!session.closed) this.inflight.delete(key);
+          if (!session.closed) { this.ensureVisibleWindow(cx); cx.notify(); }
         }
       });
     }
@@ -540,11 +521,16 @@ export default class PdfViewer extends View {
     if (!vp || vp.height <= 0 || content.height <= vp.height + 1) return;
 
     const m = this.pageMetrics();
-    const stride = m.pageH + PAGE_GAP;
-    if (stride <= 0) return;
-
     const y = Math.max(0, Math.abs(offset.y) - VIEWPORT_PAD);
-    const rowAt = pos => Math.min(this.totalPages, Math.floor(pos / stride)*this.columns + 1);
+    const rowAt = pos => {
+      let p = 1;
+      while (p + this.columns <= this.totalPages) {
+        pos -= this.rowHeight(p, m) + PAGE_GAP;
+        if (pos < 0) break;
+        p += this.columns;
+      }
+      return p;
+    };
     const firstVis = rowAt(y);
     const lastVis = Math.min(this.totalPages, rowAt(y + vp.height) + this.columns - 1);
     const current = rowAt(y + vp.height * 0.35);
@@ -564,8 +550,8 @@ export default class PdfViewer extends View {
   toggleOutline(cx) {
     this.showOutline = !this.showOutline;
     touched(this, cx);
-    if (this.slides) selectSlide(this, cx);
-    else savePref("herdr-paperdock.reader.showOutline", this.showOutline);
+    if (!this.slides) savePref("herdr-paperdock.reader.showOutline", this.showOutline);
+    this.ensureVisibleWindow(cx);
     this.ignoreSyncUntil = Date.now() + 250;
     cx.notify();
     if (this.viewMode === "continuous" && this.totalPages > 0) {
@@ -954,7 +940,7 @@ export default class PdfViewer extends View {
     const local = event.local_position;
     const lines = this.pages.get(p)?.lines;
     if (!local || !lines) return;
-    const m = this.pageMetrics();
+    const m = this.frameMetrics(p, this.pageMetrics());
     const x = local.x / (m.appZoom*m.pageW), y = local.y / (m.appZoom*m.pageH);
     const pos = nearest(lines, x, y);
     if (start) {
@@ -971,7 +957,26 @@ export default class PdfViewer extends View {
     cx.notify();
   }
 
+  // Retain only aspect ratios when a row leaves the render window. This keeps
+  // measured rows stable without extracting every page at open time.
+  rowHeight(page, m) {
+    if (this.slides || this.viewMode !== 'continuous' || this.fitMode === 'height') return m.pageH;
+    let ratio = this.aspects.get(page) ?? this.aspect;
+    if (this.columns === 2 && page < this.totalPages) ratio = Math.max(ratio, this.aspects.get(page + 1) ?? this.aspect);
+    return Math.max(1, Math.round(m.pageW * ratio));
+  }
+
+  // Use the same fitted box for the image, text overlay and pointer coordinates.
+  frameMetrics(p, m) {
+    const ratio = this.pages.get(p)?.aspect;
+    if (!ratio) return m;
+    const first = this.rowIndex(p) * this.columns + 1;
+    const pageW = Math.min(m.pageW, this.rowHeight(first, m) / ratio);
+    return { ...m, pageW, pageH: pageW * ratio };
+  }
+
   pageFrame(pageNum, m, t) {
+    m = this.frameMetrics(pageNum, m);
     const imgPath = this.pages.get(pageNum)?.image;
     return div()
       .id(`pdf-page-frame-${pageNum}`)
@@ -1007,8 +1012,8 @@ export default class PdfViewer extends View {
   }
 
   renderPageRow(pageNum, m, t, mount) {
-    const row = h_flex().id(`pdf-page-row-${pageNum}`).w(m.rowW).h(m.pageH)
-      .flex_none().justify_center().gap(PAGE_GAP);
+    const row = h_flex().id(`pdf-page-row-${pageNum}`).w(m.rowW).h(this.rowHeight(pageNum, m))
+      .flex_none().justify_center().items_center().gap(PAGE_GAP);
     if (!mount) return row;
     return row.child(this.pageFrame(pageNum, m, t))
       .when(this.columns === 2 && pageNum < this.totalPages, el =>
@@ -1060,6 +1065,7 @@ export default class PdfViewer extends View {
     return div()
       .id("pdf-viewport-wrap")
       .flex_1()
+      .w_full()
       .h_full()
       .min_w(0)
       .min_h(0)
@@ -1096,6 +1102,7 @@ export default class PdfViewer extends View {
     }
 
     const hasDoc = Boolean(this.file);
+    const rail = this.slides && this.showOutline ? strip(this) : null;
     const pct = `${Math.round(this.zoom * 100)}%`;
     const isFitWidth = this.fitMode === "width" && this.zoom === 1;
     const isFitHeight = this.fitMode === "height" && this.zoom === 1;
@@ -1112,6 +1119,7 @@ export default class PdfViewer extends View {
       .on_size_change((size, cx) => {
         if (Math.abs(size.width - this.size.width) > 2 || Math.abs(size.height - this.size.height) > 2) {
           this.size = size;
+          this.ensureVisibleWindow(cx);
           cx.notify();
         }
       })
@@ -1215,14 +1223,15 @@ export default class PdfViewer extends View {
       )
       .child(
         hasDoc
-          ? h_flex()
+          ? (rail?.bottom ? v_flex() : h_flex())
               .flex_1()
               .w_full()
               .min_h(0)
               .overflow_hidden()
               .items_start()
-              .when(this.showOutline, (el) => el.child(this.slides ? thumbnails(this, t) : this.renderOutline(t)))
+              .when(this.showOutline && !rail?.bottom, el => el.child(rail ? thumbnails(this, t, rail) : this.renderOutline(t)))
               .child(this.renderViewport(t))
+              .when(rail?.bottom === true, el => el.child(thumbnails(this, t, rail)))
           : this.renderEmpty(t)
       );
   }

@@ -1,4 +1,5 @@
 """Windows preview store. Each independently evictable unit is one sealed archive."""
+import atexit
 import ctypes
 import hashlib
 import json
@@ -33,7 +34,7 @@ def atomic_json(file, value):
 
 
 @contextmanager
-def exclusive(key):
+def exclusive(key, check=None):
     STORE.mkdir(parents=True, exist_ok=True)
     # Byte zero is reserved for accounting; unrelated builds may run concurrently.
     offset = 0 if key is None else 1 + int(digest(key)[:7], 16)
@@ -41,6 +42,8 @@ def exclusive(key):
         f.seek(offset)
         until = time.monotonic() + 110
         while True:
+            if check:
+                check()
             try:
                 msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
                 break
@@ -101,9 +104,7 @@ def restore(bundle, outputs):
 
 def materialize(key, outputs, build, validate=None):
     bundle = STORE / (digest(key) + '.zip')
-    with exclusive(key):
-        if validate:
-            validate()
+    with exclusive(key, validate):
         if restore(bundle, outputs):
             if validate:
                 validate()
@@ -127,12 +128,39 @@ def materialize(key, outputs, build, validate=None):
         return False
 
 
+def retire(directory):
+    # A released GPUI entity may lose its JS continuation before exec resolves.
+    # The last native writer also cleans up, but only inside our own session root.
+    try:
+        if not (directory / 'stop').exists() or directory.is_symlink() or directory.is_junction():
+            return
+        if not re.fullmatch(r'pdf-[0-9]+-[a-z0-9]+', directory.name):
+            return
+        with exclusive(None):
+            # Windows denies deletion until every worker has closed its handle.
+            (directory / 'writers').unlink(missing_ok=True)
+            for item in directory.iterdir():
+                if item.name not in ('stop', 'owner.pid'):
+                    item.unlink(missing_ok=True)
+            (directory / 'stop').unlink(missing_ok=True)
+            (directory / 'owner.pid').unlink(missing_ok=True)
+            directory.rmdir()
+    except OSError:
+        pass  # Another writer or the reader is still closing.
+
+
 def session(directory):
     root = DATA / 'sessions'
-    if directory.parent.resolve() != root.resolve() or not directory.is_dir():
+    if directory.parent.resolve() != root.resolve() or not re.fullmatch(r'pdf-[0-9]+-[a-z0-9]+', directory.name):
         return
+    with exclusive(None):
+        if not directory.is_dir() or directory.is_symlink() or directory.is_junction():
+            return
+        writers = (directory / 'writers').open('a+b')
+        atexit.register(retire, directory)
+        atexit.register(writers.close)
     marker = directory / 'owner.pid'
-    if marker.exists() or directory.is_symlink() or directory.is_junction():
+    if marker.exists() or (directory / 'stop').exists():
         return
     api = ctypes.WinDLL('kernel32', use_last_error=True)
     api.OpenProcess.restype = ctypes.c_void_p
@@ -163,7 +191,8 @@ def session(directory):
                 owner = folder / 'owner.pid'
                 if owner.is_symlink():
                     continue
-                process = int(owner.read_text('ascii'))
+                stopped = (folder / 'stop').exists()
+                process = 0 if stopped else int(owner.read_text('ascii'))
                 if process:
                     if time.time() - owner.stat().st_mtime < 86400:
                         continue
@@ -173,6 +202,7 @@ def session(directory):
                         continue
                     if ctypes.get_last_error() != 87:
                         continue
+                (folder / 'writers').unlink(missing_ok=True)
                 shutil.rmtree(folder)
             except (OSError, ValueError):
                 continue
